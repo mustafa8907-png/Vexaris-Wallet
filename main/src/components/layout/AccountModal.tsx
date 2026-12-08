@@ -8,6 +8,7 @@ import { accountChains, useAccountStore } from "@/stores/accountStore";
 import { useChainStore } from "@/stores/chainStore";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useWalletStore } from "@/stores/walletStore";
+import { useWatchStore } from "@/stores/watchStore";
 import { toast } from "@/stores/toastStore";
 import { t as $t } from "@/lib/i18n";
 import { cn, copyText, shortAddress } from "@/lib/utils";
@@ -16,7 +17,11 @@ const PREVIEW_ROWS = 5;
 
 export function AccountModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const walletName = useSettingsStore((s) => s.walletName);
-  const walletAddress = useWalletStore((s) => s.wallet?.address ?? "");
+  const vaultAddress = useWalletStore((s) => s.wallet?.address ?? "");
+  const watchAddress = useWatchStore((s) =>
+    s.activeId ? (s.wallets.find((w) => w.id === s.activeId)?.address ?? null) : null,
+  );
+  const walletAddress = watchAddress ?? vaultAddress;
   const lock = useWalletStore((s) => s.lock);
   const custom = useAccountStore((s) => s.custom);
   const defaultChainId = useAccountStore((s) => s.defaultChainId);
@@ -38,6 +43,11 @@ export function AccountModal({ open, onClose }: { open: boolean; onClose: () => 
 
   return (
     <Modal open={open} onClose={onClose} title={walletName} description={$t("Hesabının ağlardaki adresleri.")}>
+      {watchAddress && (
+        <div className="mb-2 rounded-card border border-info/30 bg-infosoft px-3 py-2 text-[11px] text-info">
+          {$t("İzleme cüzdanı aktif — yalnızca bakiye ve işlemler gösterilir.")}
+        </div>
+      )}
       <div className="space-y-1.5">
         {rows.map((chainId) => {
           const address = isEvmChain(chainId) ? walletAddress : (custom[chainId] ?? "");

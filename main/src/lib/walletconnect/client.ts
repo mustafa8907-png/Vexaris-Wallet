@@ -62,7 +62,7 @@ export async function getSignClient(): Promise<SignClient> {
       })
       .catch((error: unknown) => {
         opening = null;
-        throw error;
+        throw wrapRelayError(error);
       });
   }
   return opening;
@@ -70,6 +70,19 @@ export async function getSignClient(): Promise<SignClient> {
 
 export function peekSignClient(): SignClient | null {
   return client;
+}
+
+function wrapRelayError(error: unknown): Error {
+  const raw = error instanceof Error ? error.message : String(error);
+  if (/\b401\b|unauthorized|invalid project/i.test(raw)) {
+    return new Error(
+      $t("WalletConnect proje kimliği reddedildi (401) — cloud.walletconnect.com'dan geçerli bir kimlik al."),
+    );
+  }
+  if (/timeout|timed?\s?out|ECONN|network|websocket/i.test(raw)) {
+    return new Error($t("WalletConnect rölesine ulaşılamadı — internet bağlantısını kontrol et."));
+  }
+  return error instanceof Error ? error : new Error(raw);
 }
 
 export async function openRelay(instance: SignClient): Promise<boolean> {

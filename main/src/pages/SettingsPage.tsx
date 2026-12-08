@@ -23,6 +23,7 @@ import {
   Switch,
   Tabs,
   Trash,
+  User,
   X,
   cn,
   useTheme,
@@ -39,6 +40,9 @@ import { walletApi } from "@/lib/tauri/wallet";
 import { shortAddress } from "@/lib/utils";
 import { setScreenProtection } from "@/lib/tauri/screenProtection";
 import { useWalletStore } from "@/stores/walletStore";
+import { useWatchStore } from "@/stores/watchStore";
+import { useContactStore } from "@/stores/contactStore";
+import { FIAT_CURRENCIES } from "@/lib/api/fx";
 import { useChainStore } from "@/stores/chainStore";
 import { useBrowserStore } from "@/stores/browserStore";
 import {
@@ -111,6 +115,213 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
       <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">{title}</div>
       <div className="space-y-3">{children}</div>
     </div>
+  );
+}
+
+function WatchWalletsGroup() {
+  const wallets = useWatchStore((s) => s.wallets);
+  const activeId = useWatchStore((s) => s.activeId);
+  const setActive = useWatchStore((s) => s.setActive);
+  const removeWatch = useWatchStore((s) => s.remove);
+  const addWatch = useWatchStore((s) => s.add);
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [address, setAddress] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  function submit() {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(address.trim())) {
+      setError($t("Geçerli bir EVM adresi gir."));
+      return;
+    }
+    if (!addWatch(name, address)) {
+      setError($t("Bu adres zaten izlemede."));
+      return;
+    }
+    setName("");
+    setAddress("");
+    setError(null);
+    setOpen(false);
+    toast($t("İzleme cüzdanı eklendi"), "success");
+  }
+
+  return (
+    <Group title={$t("İzleme cüzdanları")}>
+      <p className="text-[11px] leading-relaxed text-muted">
+        {$t("Sadece bakiye ve işlemler izlenir; özel anahtar gerekmez, gönderim ve takas kapatılır.")}
+      </p>
+      {wallets.map((item) => {
+        const active = item.id === activeId;
+        return (
+          <Card key={item.id} className={cn("flex items-center gap-3 p-3", active && "border-brand/40 bg-brandsoft")}>
+            <span className="grid size-9 shrink-0 place-items-center rounded-ctrl bg-surface3 text-muted">
+              <Eye size={16} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="truncate text-[13px] font-medium text-text">{item.name}</span>
+                {active && (
+                  <span className="rounded-full bg-brandsoft px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-brand">
+                    {$t("Etkin")}
+                  </span>
+                )}
+              </div>
+              <div className="font-mono text-[11px] text-muted">{shortAddress(item.address, 8)}</div>
+            </div>
+            <Button size="xs" variant="soft" onClick={() => setActive(active ? null : item.id)}>
+              {active ? $t("Çık") : $t("İzle")}
+            </Button>
+            <button
+              type="button"
+              onClick={() => {
+                removeWatch(item.id);
+                toast($t("İzleme cüzdanı kaldırıldı"), "info");
+              }}
+              aria-label={$t("Kaldır")}
+              title={$t("Kaldır")}
+              className="grid size-8 shrink-0 place-items-center rounded-ctrl text-muted transition-colors hover:bg-dangersoft hover:text-danger"
+            >
+              <Trash size={14} />
+            </button>
+          </Card>
+        );
+      })}
+      {open ? (
+        <Card className="space-y-2 p-3">
+          <Input
+            label={$t("İsim")}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={$t("İzlenen cüzdan")}
+          />
+          <Input
+            label={$t("EVM adresi")}
+            value={address}
+            onChange={(e) => {
+              setAddress(e.target.value);
+              setError(null);
+            }}
+            error={error ?? undefined}
+            placeholder="0x…"
+            spellCheck={false}
+            autoComplete="off"
+          />
+          <div className="flex gap-2">
+            <Button variant="outline" className="flex-1" onClick={() => setOpen(false)}>
+              {$t("Vazgeç")}
+            </Button>
+            <Button tone="brand" className="flex-1" onClick={submit}>
+              {$t("Kaydet")}
+            </Button>
+          </div>
+        </Card>
+      ) : (
+        <div className="flex justify-end">
+          <Button size="sm" variant="soft" iconLeft={<Plus size={13} />} onClick={() => setOpen(true)}>
+            {$t("İzleme cüzdanı ekle")}
+          </Button>
+        </div>
+      )}
+    </Group>
+  );
+}
+
+function ContactsGroup() {
+  const contacts = useContactStore((s) => s.contacts);
+  const addContact = useContactStore((s) => s.add);
+  const removeContact = useContactStore((s) => s.remove);
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [address, setAddress] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  function submit() {
+    if (name.trim().length < 1) {
+      setError($t("Bir isim gir."));
+      return;
+    }
+    if (address.trim().length < 8) {
+      setError($t("Geçerli bir adres gir."));
+      return;
+    }
+    if (!addContact(name, address)) {
+      setError($t("Bu adres zaten kayıtlı."));
+      return;
+    }
+    setName("");
+    setAddress("");
+    setError(null);
+    setOpen(false);
+    toast($t("Kişi kaydedildi"), "success");
+  }
+
+  return (
+    <Group title={$t("Adres defteri")}>
+      {contacts.length === 0 && (
+        <p className="text-[11px] leading-relaxed text-muted">
+          {$t("Kayıtlı adresler gönderim yaparken ve işlem detaylarında isimle gösterilir.")}
+        </p>
+      )}
+      {contacts.map((item) => (
+        <Card key={item.id} className="flex items-center gap-3 p-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-ctrl bg-surface3 text-muted">
+            <User size={16} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[13px] font-medium text-text">{item.name}</div>
+            <div className="font-mono text-[11px] text-muted">{shortAddress(item.address, 8)}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              removeContact(item.id);
+              toast($t("Kişi silindi"), "info");
+            }}
+            aria-label={$t("Kişiyi sil")}
+            title={$t("Kişiyi sil")}
+            className="grid size-8 shrink-0 place-items-center rounded-ctrl text-muted transition-colors hover:bg-dangersoft hover:text-danger"
+          >
+            <Trash size={14} />
+          </button>
+        </Card>
+      ))}
+      {open ? (
+        <Card className="space-y-2 p-3">
+          <Input
+            label={$t("İsim")}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={$t("Örn. Borsa")}
+          />
+          <Input
+            label={$t("Adres")}
+            value={address}
+            onChange={(e) => {
+              setAddress(e.target.value);
+              setError(null);
+            }}
+            error={error ?? undefined}
+            placeholder="0x… / TX… / Adres"
+            spellCheck={false}
+            autoComplete="off"
+          />
+          <div className="flex gap-2">
+            <Button variant="outline" className="flex-1" onClick={() => setOpen(false)}>
+              {$t("Vazgeç")}
+            </Button>
+            <Button tone="brand" className="flex-1" onClick={submit}>
+              {$t("Kaydet")}
+            </Button>
+          </div>
+        </Card>
+      ) : (
+        <div className="flex justify-end">
+          <Button size="sm" variant="soft" iconLeft={<Plus size={13} />} onClick={() => setOpen(true)}>
+            {$t("Kişi ekle")}
+          </Button>
+        </div>
+      )}
+    </Group>
   );
 }
 
@@ -780,6 +991,14 @@ export function SettingsPage() {
             </Group>
           )}
 
+          {tab === "wallets" && (
+            <WatchWalletsGroup />
+          )}
+
+          {tab === "wallets" && (
+            <ContactsGroup />
+          )}
+
           {tab === "appearance" && (
             <>
               <Card className="p-4">
@@ -833,11 +1052,7 @@ export function SettingsPage() {
                       value={s.currency}
                       onChange={(v) => s.setCurrency(v as Currency)}
                       size="sm"
-                      options={[
-                        { label: "USD", value: "USD" },
-                        { label: "EUR", value: "EUR" },
-                        { label: "TRY", value: "TRY" },
-                      ]}
+                      options={FIAT_CURRENCIES.map((code) => ({ label: code, value: code }))}
                     />
                   </div>
                   <div>

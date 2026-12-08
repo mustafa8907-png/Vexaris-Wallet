@@ -12,6 +12,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-shell = "2"
 tauri-plugin-store = "2"
+tauri-plugin-deep-link = "2"
 tauri-plugin-biometric = "2.5.0"
 tauri-plugin-vexwebview = { path = "plugins/tauri-plugin-vexwebview" }
 serde = { version = "1", features = ["derive"] }
@@ -27,6 +28,9 @@ scrypt = "0.11"
 rand = "0.8"
 zeroize = { version = "1", features = ["derive"] }
 hex = "0.4"
+
+[target."cfg(any(target_os = \"macos\", windows, target_os = \"linux\"))".dependencies]
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
 [profile.release]
 codegen-units = 1

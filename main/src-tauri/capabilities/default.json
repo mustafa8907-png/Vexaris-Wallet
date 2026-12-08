@@ -8,6 +8,7 @@
     "core:default",
     "vexwebview:default",
     "core:window:allow-set-content-protected",
+    "deep-link:default",
     "biometric:default",
     "biometric:allow-biometric-cipher"
   ]

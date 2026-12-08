@@ -7,6 +7,7 @@ import { invoke } from "@/lib/tauri/ipc";
 import { estimateFees, estimateGas, signAndSend } from "@/lib/swap/execute";
 import { formatAmount } from "@/lib/utils";
 import type { WcRequest } from "@/stores/walletConnectStore";
+import { isWatchActive } from "@/stores/watchStore";
 import {
   chainKeyOfCaip2,
   decodeCalldata,
@@ -156,6 +157,9 @@ async function screenRisk(prepared: PreparedTransaction): Promise<void> {
 }
 
 export async function execute(request: WcRequest): Promise<unknown> {
+  if (isWatchActive()) {
+    throw new WcExecutionError($t("İzleme cüzdanı aktif — imzalama istekleri reddedilir."));
+  }
   const { address } = resolve(request);
 
   switch (request.method) {

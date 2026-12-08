@@ -9,13 +9,24 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|_app, _argv, _cwd| {}));
+    builder
         .manage(AppState::default())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_biometric::init())
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_vexwebview::init())
         .setup(|app| {
+            #[cfg(any(windows, target_os = "linux"))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(error) = app.deep_link().register_all() {
+                    eprintln!("deep link kaydı yapılamadı: {error}");
+                }
+            }
             let dir = app.path().app_data_dir().expect("veri dizini çözülemedi");
             std::fs::create_dir_all(&dir).ok();
             storage::keystore::set_data_dir(dir);

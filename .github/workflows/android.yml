@@ -12,6 +12,8 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -78,3 +80,13 @@ jobs:
           name: vexaris-wallet-android-aarch64-${{ env.signed }}-${{ github.sha }}
           path: main/src-tauri/gen/android/app/build/outputs/apk/**/release/*.apk
           if-no-files-found: error
+
+      - name: Publish to rolling release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-continuous
+          name: "Android APK (rolling)"
+          prerelease: true
+          overwrite_files: true
+          files: main/src-tauri/gen/android/app/build/outputs/apk/**/release/*.apk

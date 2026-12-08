@@ -8,6 +8,7 @@ import { ThemeProvider, ToastProvider } from "@/kit";
 import { ToastBridge } from "@/components/shell/ToastBridge";
 import { useWalletStore } from "@/stores/walletStore";
 import { useSettingsStore } from "@/stores/settingsStore";
+import { initFx } from "@/lib/api/fx";
 import { applyLocale } from "@/lib/utils";
 
 const WelcomePage = lazy(() =>
@@ -84,6 +85,7 @@ export default function App() {
 
   useEffect(() => {
     void init();
+    initFx();
   }, [init]);
 
   useEffect(() => {

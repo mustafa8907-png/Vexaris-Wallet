@@ -12,6 +12,7 @@ import { useAccountStore } from "@/stores/accountStore";
 import { useChainStore } from "@/stores/chainStore";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useWalletStore } from "@/stores/walletStore";
+import { useWatchStore } from "@/stores/watchStore";
 import { shortAddress, cn, copyText } from "@/lib/utils";
 import { toast } from "@/stores/toastStore";
 import { t as $t } from "@/lib/i18n";
@@ -52,7 +53,10 @@ function AccountButton({ onOpen }: { onOpen: () => void }) {
     "tron",
   ].filter((id, i, list) => list.indexOf(id) === i);
 
-  const address = kindOf === "evm" ? (wallet?.address ?? "") : (custom[defaultChainId] ?? "");
+  const watchAddress = useWatchStore((s) =>
+    s.activeId ? (s.wallets.find((w) => w.id === s.activeId)?.address ?? null) : null,
+  );
+  const address = kindOf === "evm" ? (watchAddress ?? wallet?.address ?? "") : (custom[defaultChainId] ?? "");
 
   async function copyAddress() {
     if (!address) {

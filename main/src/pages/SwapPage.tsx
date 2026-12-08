@@ -22,6 +22,8 @@ import { addressForChain, useAccountStore } from "@/stores/accountStore";
 import { usePortfolioStore } from "@/stores/portfolioStore";
 import { useSwapStore, missingAddressLegs } from "@/stores/swapStore";
 import { useWalletStore } from "@/stores/walletStore";
+import { isWatchActive } from "@/stores/watchStore";
+import { toast } from "@/stores/toastStore";
 import { cn, formatAmount, formatUsd } from "@/lib/utils";
 
 
@@ -150,6 +152,11 @@ export function SwapPage() {
   }
 
   async function onConfirm() {
+    if (isWatchActive()) {
+      toast($t("İzleme cüzdanı aktif — takas yapılamaz."), "info");
+      setConfirming(false);
+      return;
+    }
     const id = await execute(wallet?.address ?? "");
     setConfirming(false);
     if (id) navigate("/activity?tab=swaps");

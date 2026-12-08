@@ -572,15 +572,6 @@ export const useBrowserStore = create<BrowserState>()(
 
         navigate: async (input) => {
           const value = input.trim();
-          if (/^wc:/i.test(value)) {
-            try {
-              await useWalletConnectStore.getState().connect(value);
-              toast($t("Bağlantı isteği gönderildi"), "success");
-            } catch (error) {
-              toast(error instanceof Error ? error.message : $t("Bağlantı kurulamadı"), "error");
-            }
-            return;
-          }
           const resolved = resolveAddress(value);
           if (!resolved) {
             toast($t("Bu adres açılamıyor"), "error");

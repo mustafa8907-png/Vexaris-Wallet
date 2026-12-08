@@ -101,7 +101,7 @@ export function ConnectionsPage() {
             <div className="rounded-card border border-dashed border-line px-3 py-8 text-center">
               <p className="text-[12px] text-textsoft">{$t("Bağlı uygulama yok")}</p>
               <p className="mx-auto mt-1 max-w-[300px] text-[11px] leading-relaxed text-muted">
-                {$t("Bir uygulamanın WalletConnect penceresindeki bağlantı adresini yapıştırdığında oturum burada görünür.")}
+                {$t("Bir dApp'te WalletConnect ile bağlan dediğinde bu uygulama açılır ve onay istemeden oturum kurulmaz.")}
               </p>
             </div>
           ) : (

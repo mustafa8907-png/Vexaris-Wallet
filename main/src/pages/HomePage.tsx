@@ -35,7 +35,7 @@ import type { Holding } from "@/types/chain";
 import { useChainStore } from "@/stores/chainStore";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { formatAmount, formatPercent, formatUsd, shortAddress } from "@/lib/utils";
-import { t as $t } from "@/lib/i18n";
+import { t as $t, localeTag } from "@/lib/i18n";
 
 type SortKey = "value" | "change" | "name";
 
@@ -59,7 +59,8 @@ function timeAgo(ts: number): string {
   if (h < 24) return $t("{0} sa önce", [h]);
   const d = Math.floor(h / 24);
   if (d < 30) return $t("{0} gün önce", [d]);
-  return new Date(ts).toLocaleDateString("tr-TR", { day: "2-digit", month: "short" });
+  const locale = useSettingsStore.getState().locale;
+  return new Date(ts).toLocaleDateString(localeTag(locale), { day: "2-digit", month: "short" });
 }
 
 function assetPath(h: Holding): string {
@@ -323,7 +324,10 @@ export function HomePage() {
               <span className="hidden text-[10.5px] text-muted sm:inline">
                 {updatedAt
                   ? $t("Güncellendi {0}", [
-                      new Date(updatedAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }),
+                      new Date(updatedAt).toLocaleTimeString(localeTag(useSettingsStore.getState().locale), {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      }),
                     ])
                   : $t("Veriler okunuyor…")}
               </span>

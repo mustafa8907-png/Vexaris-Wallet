@@ -4,6 +4,7 @@ import { getSdkError } from "@walletconnect/utils";
 import { t as $t } from "@/lib/i18n";
 import { toast } from "@/stores/toastStore";
 import { useWalletStore } from "@/stores/walletStore";
+import { isWatchActive } from "@/stores/watchStore";
 import {
   EIP155_NAMESPACE,
   SUPPORTED_EVENTS,
@@ -333,6 +334,7 @@ export const useWalletConnectStore = create<WalletConnectState>()((set, get) => 
     },
 
     approveProposal: async (chains) => {
+      if (isWatchActive()) throw new Error($t("İzleme cüzdanı aktif — bağlantı onaylanamaz."));
       const proposal = get().proposal;
       if (!proposal) return;
       const address = useWalletStore.getState().wallet?.address;

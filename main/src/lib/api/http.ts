@@ -9,13 +9,35 @@ export class ApiError extends Error {
   }
 }
 
+export function isRateLimit(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 429;
+}
+
+async function readError(res: Response): Promise<string> {
+  try {
+    const text = await res.text();
+    if (!text) return "";
+    try {
+      const data = JSON.parse(text) as { message?: string; error?: string; msg?: string };
+      return data.message ?? data.error ?? data.msg ?? text;
+    } catch {
+      return text;
+    }
+  } catch {
+    return "";
+  }
+}
+
+const MAX_ATTEMPTS = 3;
+
 export async function fetchJson<T>(
   url: string,
   init: RequestInit = {},
   timeoutMs = 12_000,
 ): Promise<T> {
-  const retryable = !init.method || init.method.toUpperCase() === "GET";
-  for (let attempt = 0; ; attempt++) {
+  const method = init.method?.toUpperCase() ?? "GET";
+  let lastError: ApiError | null = null;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -25,19 +47,23 @@ export async function fetchJson<T>(
         headers: { Accept: "application/json", ...(init.headers ?? {}) },
       });
       if (!res.ok) {
+        const body = await readError(res);
         const transient = res.status === 429 || res.status >= 500;
-        if (retryable && transient && attempt === 0) {
+        if (transient && attempt < MAX_ATTEMPTS - 1 && (method === "GET" || res.status === 429)) {
+          lastError = new ApiError(body || `HTTP ${res.status}`, res.status);
           const after = Number(res.headers.get("Retry-After"));
-          await sleep(Number.isFinite(after) && after > 0 ? Math.min(after, 3) * 1000 : 900);
+          const delay =
+            Number.isFinite(after) && after > 0 ? Math.min(after, 5) * 1000 : 700 * (attempt + 1);
+          await sleep(delay);
           continue;
         }
-        throw new ApiError(`HTTP ${res.status}`, res.status);
+        throw new ApiError(body || `HTTP ${res.status}`, res.status);
       }
       return (await res.json()) as T;
     } catch (e) {
       if (e instanceof ApiError) throw e;
-      if (retryable && attempt === 0 && (e as Error)?.name !== "AbortError") {
-        await sleep(900);
+      if (attempt < MAX_ATTEMPTS - 1 && method === "GET") {
+        await sleep(700 * (attempt + 1));
         continue;
       }
       throw new ApiError(e instanceof Error ? e.message : String(e));
@@ -45,6 +71,7 @@ export async function fetchJson<T>(
       clearTimeout(timer);
     }
   }
+  throw lastError ?? new ApiError(`HTTP hatası`);
 }
 
 function sleep(ms: number): Promise<void> {

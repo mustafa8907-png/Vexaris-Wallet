@@ -17,7 +17,6 @@ import {
   Clock,
   Grid,
   Layers,
-  Link as LinkIcon,
   Lock,
   Menu,
   Refresh,
@@ -161,19 +160,7 @@ export function BrowserChrome({ onOpenTabs, onOpenMenu }: Props) {
 
     const list: Row[] = [];
     const resolved = resolveAddress(value);
-    if (/^wc:/i.test(value)) {
-      list.push({
-        key: "wc",
-        label: $t("WalletConnect ile bağlan"),
-        sub: $t("Bağlantı adresini kullan"),
-        icon: LinkIcon,
-        tone: "text-ok",
-        run: () => {
-          close();
-          void navigate(value);
-        },
-      });
-    } else if (resolved) {
+    if (resolved) {
       list.push({
         key: "go",
         label: resolved.search ? $t("“{0}” için ara", [value]) : prettyUrl(resolved.url),

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { CredentialKind, WalletInfo, WalletStatus } from "@/types/wallet";
 import { walletApi } from "@/lib/tauri/wallet";
 import { useSettingsStore } from "@/stores/settingsStore";
+import { useWatchStore } from "@/stores/watchStore";
 
 interface WalletState {
   wallet: WalletInfo | null;
@@ -156,6 +157,7 @@ export const useWalletStore = create<WalletState>()((set, get) => ({
   },
 
   lock: async () => {
+    useWatchStore.getState().setActive(null);
     await walletApi.lock();
     set({ unlocked: false });
   },

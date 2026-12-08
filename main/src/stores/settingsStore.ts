@@ -4,7 +4,7 @@ import { persist } from "zustand/middleware";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/locales";
 
 export type Theme = "dark" | "light" | "system";
-export type Currency = "USD" | "EUR" | "TRY";
+export type Currency = "USD" | "EUR" | "TRY" | "GBP" | "JPY" | "RUB";
 
 interface SettingsState {
   theme: Theme;

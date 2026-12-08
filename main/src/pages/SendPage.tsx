@@ -1,5 +1,5 @@
 import { t as $t } from "@/lib/i18n";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Alert,
@@ -14,6 +14,7 @@ import {
   Input,
   Loader,
   Segmented,
+  Bookmark,
   cn,
 } from "@/kit";
 import { ExternalLink, HighlightedAddress, Send } from "@/kit/ext";
@@ -23,6 +24,8 @@ import { useChainStore } from "@/stores/chainStore";
 import { getChain } from "@/lib/chains/registry";
 import { usePortfolioStore } from "@/stores/portfolioStore";
 import { useWalletStore } from "@/stores/walletStore";
+import { isWatchActive } from "@/stores/watchStore";
+import { findContact, contactLabel, useContactStore } from "@/stores/contactStore";
 import { toast } from "@/stores/toastStore";
 import { txExplorerUrl } from "@/lib/api/history";
 import { resolveEnsName, looksLikeEnsName } from "@/lib/api/ens";
@@ -51,9 +54,9 @@ interface AssetOption {
 
 type TxStatus = "pending" | "confirmed" | "failed";
 type Step = "form" | "review" | "result";
-type TierKey = "slow" | "normal" | "fast";
+type TierKey = "slow" | "normal" | "fast" | "custom";
 
-const TIER_LABELS: Record<TierKey, string> = {
+const TIER_LABELS: Record<Exclude<TierKey, "custom">, string> = {
   slow: $t("Yavaş"),
   normal: $t("Normal"),
   fast: $t("Hızlı"),
@@ -100,7 +103,7 @@ export function SendPage() {
   const chain = getChain(activeChainId);
   const balances = usePortfolioStore((s) => s.balances[activeChainId] ?? EMPTY);
 
-  const sendable = chain?.kind === "evm";
+  const sendable = chain?.kind === "evm" && !isWatchActive();
   const assets = useMemo(() => assetsFor(chain, balances), [chain, balances]);
 
   const [step, setStep] = useState<Step>("form");
@@ -110,14 +113,38 @@ export function SendPage() {
 
   const [to, setTo] = useState("");
   const [amount, setAmount] = useState("");
+  const [saveContact, setSaveContact] = useState(false);
+  const [contactName, setContactName] = useState("");
   const [errors, setErrors] = useState<{ to?: string; amount?: string }>({});
   const [busy, setBusy] = useState(false);
   const [tiers, setTiers] = useState<TransferTiers | null>(null);
   const [tierKey, setTierKey] = useState<TierKey>("normal");
+  const [customMaxFee, setCustomMaxFee] = useState("");
+  const [customTip, setCustomTip] = useState("");
   const [hash, setHash] = useState<string | null>(null);
   const [status, setStatus] = useState<TxStatus>("pending");
 
-  const tier = tiers?.tiers.find((t) => t.key === tierKey) ?? tiers?.tiers[1] ?? null;
+  const customTier = useMemo(() => {
+    if (!tiers) return null;
+    let maxWei: bigint;
+    let tipWei: bigint;
+    try {
+      maxWei = parseUnits(customMaxFee || "0", 9);
+      tipWei = parseUnits(customTip || "0", 9);
+    } catch {
+      return null;
+    }
+    if (maxWei <= 0n || maxWei <= tipWei) return null;
+    return {
+      key: "custom" as const,
+      maxFeePerGasHex: `0x${maxWei.toString(16)}`,
+      maxPriorityFeeHex: `0x${tipWei.toString(16)}`,
+      feeUnits: tiers.gasLimitUnits * maxWei,
+    };
+  }, [tiers, customMaxFee, customTip]);
+
+  const tier =
+    tierKey === "custom" ? customTier : (tiers?.tiers.find((t) => t.key === tierKey) ?? tiers?.tiers[1] ?? null);
   const feeUnits = tier?.feeUnits ?? null;
   const feeNative = feeUnits == null ? null : unitsToNumber(feeUnits, 18);
   const nativePrice = balances.find((b) => !b.address)?.price;
@@ -127,6 +154,11 @@ export function SendPage() {
   const [ensAddress, setEnsAddress] = useState<string | null>(null);
   const [ensResolving, setEnsResolving] = useState(false);
   const target = ensName ? (ensAddress ?? "") : typed;
+
+  useEffect(() => {
+    setSaveContact(false);
+    setContactName("");
+  }, [typed]);
 
   useEffect(() => {
     if (!ensName) {
@@ -182,6 +214,22 @@ export function SendPage() {
       clearTimeout(timer);
     };
   }, [sendable, activeChainId, wallet?.address, asset, amountUnits, target]);
+
+  const customSeeded = useRef(false);
+  useEffect(() => {
+    if (!tiers) {
+      customSeeded.current = false;
+      return;
+    }
+    if (customSeeded.current) return;
+    customSeeded.current = true;
+    const normal = tiers.tiers[1];
+    if (!normal) return;
+    const maxGwei = unitsToNumber(BigInt(normal.maxFeePerGasHex), 9);
+    const tipGwei = unitsToNumber(BigInt(normal.maxPriorityFeeHex), 9);
+    setCustomMaxFee(String(Math.round(maxGwei * 100) / 100));
+    setCustomTip(String(Math.round(tipGwei * 100) / 100));
+  }, [tiers]);
 
   function validate() {
     const errs: typeof errors = {};
@@ -306,7 +354,13 @@ export function SendPage() {
               </span>
             </div>
 
-            {!sendable && (
+            {!sendable && isWatchActive() && (
+              <Alert tone="warning" title={$t("İzleme cüzdanı aktif")}>
+                {$t("İzleme modunda gönderim yapılamaz; bakiye ve işlemler yalnızca görüntülenir.")}
+              </Alert>
+            )}
+
+            {!sendable && !isWatchActive() && (
               <Alert tone="warning" title={$t("Bu ağda doğrudan gönderim kapalı")}>
                 {$t("{0} ağında doğrudan gönderim henüz açık değil.", [chain?.name ?? ""])}{" "}
                 <button
@@ -382,6 +436,46 @@ export function SendPage() {
                   )}
                 </p>
               )}
+              {!ensName && isEvmAddress(typed) && (
+                <div className="mt-1.5">
+                  {findContact(typed) ? (
+                    <p className="flex items-center gap-1.5 text-[11px] text-muted">
+                      <Bookmark size={11} className="shrink-0 text-brand" />
+                      {findContact(typed)?.name}
+                    </p>
+                  ) : saveContact ? (
+                    <div className="flex gap-1.5">
+                      <Input
+                        value={contactName}
+                        onChange={(e) => setContactName(e.target.value)}
+                        placeholder={$t("Kişi adı")}
+                        autoFocus
+                      />
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        onClick={() => {
+                          if (useContactStore.getState().add(contactName, typed)) {
+                            toast($t("Kişi kaydedildi"), "success");
+                            setSaveContact(false);
+                            setContactName("");
+                          }
+                        }}
+                      >
+                        {$t("Kaydet")}
+                      </Button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => setSaveContact(true)}
+                      className="focus-ring flex items-center gap-1.5 rounded text-[11px] font-medium text-brand transition-opacity hover:opacity-80"
+                    >
+                      <Bookmark size={11} />
+                      {$t("Kişi olarak kaydet")}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             <div>
@@ -427,8 +521,28 @@ export function SendPage() {
                     fullWidth
                     value={tierKey}
                     onChange={(v) => setTierKey(v as TierKey)}
-                    options={(tiers.tiers ?? []).map((t) => ({ value: t.key, label: TIER_LABELS[t.key] }))}
+                    options={[
+                      ...(tiers.tiers ?? []).map((t) => ({ value: t.key, label: TIER_LABELS[t.key] })),
+                      { value: "custom" as TierKey, label: $t("Özel") },
+                    ]}
                   />
+                  {tierKey === "custom" && (
+                    <div className="mt-2.5 grid grid-cols-2 gap-2">
+                      <Input
+                        label={$t("Maks ücret (Gwei)")}
+                        inputMode="decimal"
+                        value={customMaxFee}
+                        onChange={(e) => setCustomMaxFee(sanitizeAmount(e.target.value, 9))}
+                        error={customTier == null ? $t("Öncelik ücretinden büyük, sıfırdan büyük olmalı.") : undefined}
+                      />
+                      <Input
+                        label={$t("Öncelik (Gwei)")}
+                        inputMode="decimal"
+                        value={customTip}
+                        onChange={(e) => setCustomTip(sanitizeAmount(e.target.value, 9))}
+                      />
+                    </div>
+                  )}
                   <div className="mt-2.5 flex items-center justify-between text-[11px]">
                     <span className="text-muted">{$t("Tahmini ağ ücreti")}</span>
                     <span className="tabular text-textsoft">
@@ -447,7 +561,14 @@ export function SendPage() {
               )}
             </div>
 
-            <Button tone="brand" size="lg" fullWidth onClick={continueToReview} disabled={!sendable} iconRight={<ArrowRight size={14} />}>
+            <Button
+              tone="brand"
+              size="lg"
+              fullWidth
+              onClick={continueToReview}
+              disabled={!sendable || (tierKey === "custom" && customTier == null)}
+              iconRight={<ArrowRight size={14} />}
+            >
               {$t("Devam")}
             </Button>
 
@@ -472,6 +593,12 @@ export function SendPage() {
                 {$t("Alıcı")}
               </div>
               <HighlightedAddress address={target} className="break-all" />
+              {contactLabel(target) && (
+                <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-textsoft">
+                  <Bookmark size={11} className="text-brand" />
+                  {contactLabel(target)}
+                </div>
+              )}
               {ensName && (
                 <div className="mt-1.5 flex items-center gap-1 text-[10px] text-info">
                   <Info size={10} /> {ensName} → {$t("ENS ile çözüldü")}
@@ -492,7 +619,9 @@ export function SendPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-muted">{$t("İşlem hızı")}</span>
-                <span className="text-textsoft">{tier ? TIER_LABELS[tier.key] : TIER_LABELS.normal}</span>
+                <span className="text-textsoft">
+                  {tier ? (tier.key === "custom" ? $t("Özel") : TIER_LABELS[tier.key]) : TIER_LABELS.normal}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted">{$t("Ağ ücreti")}</span>

@@ -3,10 +3,15 @@ import { useChainStore } from "@/stores/chainStore";
 import { useHistoryStore } from "@/stores/historyStore";
 import { usePortfolioStore } from "@/stores/portfolioStore";
 import { useWalletStore } from "@/stores/walletStore";
+import { useWatchStore } from "@/stores/watchStore";
 import { EMPTY_SNAPSHOT } from "@/stores/portfolioStore";
 
 export function useHistory() {
-  const address = useWalletStore((s) => s.wallet?.address ?? null);
+  const vaultAddress = useWalletStore((s) => s.wallet?.address ?? null);
+  const watchAddress = useWatchStore((s) =>
+    s.activeId ? (s.wallets.find((w) => w.id === s.activeId)?.address ?? null) : null,
+  );
+  const address = watchAddress ?? vaultAddress;
   const enabledKey = useChainStore((s) => s.enabledChainIds.join(","));
   const snapshot = usePortfolioStore((s) => s.snapshot);
   const loadedKey = useRef<string | null>(null);

@@ -1,6 +1,6 @@
 import { t as $t } from "@/lib/i18n";
 import { ApiError } from "@/lib/api/http";
-import type { EngineId } from "./config";
+import { ENGINE_META, type EngineId } from "./config";
 import { kyberTarget, supportsIntents, type SwapAsset } from "./assets";
 import { quoteKyber } from "./kyber";
 import { quoteIntents } from "./intents";
@@ -50,8 +50,38 @@ export async function fetchQuotes(params: QuoteParams): Promise<QuoteResult> {
   const { from, to, preference } = params;
   if (params.amountIn <= 0n) return { best: null, all: [], failures: [] };
 
-  const tasks: Promise<SwapQuote>[] = [];
   const failures: QuoteFailure[] = [];
+  const forced = preference !== "auto";
+
+  let result = await runEngines(params, preference, failures);
+  if (result.all.length > 0 || !forced) return result;
+
+  const fallback: EngineId | null =
+    preference === "kyber" && canUseIntents(from, to)
+      ? "intents"
+      : preference === "intents" && canUseKyber(from, to)
+        ? "kyber"
+        : null;
+  if (!fallback) return result;
+
+  failures.push({
+    engine: preference,
+    reason: $t("{0} yanıt vermedi — {1} deneniyor", [
+      ENGINE_META[preference].short,
+      ENGINE_META[fallback].short,
+    ]),
+  });
+  return runEngines(params, fallback, failures);
+}
+
+async function runEngines(
+  params: QuoteParams,
+  preference: RoutePreference,
+  failures: QuoteFailure[],
+): Promise<QuoteResult> {
+  const { from, to } = params;
+
+  const tasks: Promise<SwapQuote>[] = [];
 
   const wantKyber = preference !== "intents" && canUseKyber(from, to);
   const wantIntents = preference !== "kyber" && canUseIntents(from, to);

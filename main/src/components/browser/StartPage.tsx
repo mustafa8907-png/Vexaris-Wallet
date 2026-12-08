@@ -225,12 +225,6 @@ export function StartPage() {
                   if (e.key !== "Enter") return;
                   const value = query.trim();
                   if (!value) return;
-                  if (/^wc:/i.test(value)) {
-                    e.preventDefault();
-                    setQuery("");
-                    void navigate(value);
-                    return;
-                  }
                   const resolved = resolveAddress(value);
                   if (!resolved || resolved.search) return;
                   e.preventDefault();

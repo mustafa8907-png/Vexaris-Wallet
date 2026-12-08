@@ -175,6 +175,7 @@ function mergeIntents(base: SwapAsset[], tokens: IntentsToken[]): SwapAsset[] {
     const chainId = INTENTS_TO_CHAIN[t.blockchain];
     if (!chainId) continue;
     if (/DEPRECATED/i.test(t.symbol)) continue;
+    if (!t.assetId.startsWith("nep141:")) continue;
 
     const native = isNativeAsset(t, t.blockchain);
     const id = native ? assetId(chainId) : assetId(chainId, t.contractAddress);

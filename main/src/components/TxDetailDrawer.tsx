@@ -19,6 +19,7 @@ import type { TxRecord } from "@/lib/api/history";
 import { getChain } from "@/lib/chains/registry";
 import { isSpamToken } from "@/lib/assets/filters";
 import { useSettingsStore } from "@/stores/settingsStore";
+import { contactLabel } from "@/stores/contactStore";
 import { formatAmount, formatUsd } from "@/lib/utils";
 import { toast } from "@/stores/toastStore";
 import { t as $t } from "@/lib/i18n";
@@ -196,6 +197,9 @@ export function TxDetailDrawer({ tx, onClose }: Props) {
             <Row label={$t("Gönderen")}>
               <span className="block">
                 <CopyLine value={tx.from} />
+                {contactLabel(tx.from) && (
+                  <span className="mt-0.5 block text-[10px] text-info">{contactLabel(tx.from)}</span>
+                )}
                 {tx.direction === "out" && (
                   <span className="mt-0.5 block text-[10px] text-brand">{$t("Bu cüzdan")}</span>
                 )}
@@ -204,6 +208,9 @@ export function TxDetailDrawer({ tx, onClose }: Props) {
             <Row label={$t("Alıcı")}>
               <span className="block">
                 <CopyLine value={tx.to || "—"} />
+                {contactLabel(tx.to ?? "") && (
+                  <span className="mt-0.5 block text-[10px] text-info">{contactLabel(tx.to ?? "")}</span>
+                )}
                 {tx.counterpartyLabel && (
                   <span className="mt-0.5 block text-[10px] text-info">{tx.counterpartyLabel}</span>
                 )}

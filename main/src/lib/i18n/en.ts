@@ -189,6 +189,11 @@ export const EN: Record<string, string> = {
   "Biyometrik kayıt yapılamadı. Cihazın ekran kilidi ve parmak izi ayarlarını kontrol et.":
     "Biometric enrollment failed. Check your device screen lock and fingerprint settings.",
   "WalletConnect proje kimliği yapılandırılmamış.": "WalletConnect project ID is not configured.",
+  "WalletConnect proje kimliği reddedildi (401) — cloud.walletconnect.com'dan geçerli bir kimlik al.":
+    "WalletConnect project ID was rejected (401) — get a valid ID from cloud.walletconnect.com.",
+  "WalletConnect rölesine ulaşılamadı — internet bağlantısını kontrol et.":
+    "Could not reach the WalletConnect relay — check your internet connection.",
+  "{0} yanıt vermedi — {1} deneniyor": "{0} did not respond — trying {1}",
   "dApp bağlantısı kurulamadı: {0}": "Could not connect to the dApp: {0}",
   "WalletConnect başlatılamadı: {0}": "WalletConnect failed to start: {0}",
   "WalletConnect ile bağlan": "Connect with WalletConnect",
@@ -1124,10 +1129,9 @@ export const EN: Record<string, string> = {
   "Relay bağlantısı kurulamadı.": "Could not reach the relay.",
   "Uygulamadaki QR yerine “Adresi kopyala” düğmesini kullan, buraya yapıştır.":
     "Instead of the QR code, use the app's \"Copy address\" button and paste it here.",
-  "Bir uygulamanın WalletConnect penceresindeki bağlantı adresini yapıştırdığında oturum burada görünür.":
-    "Paste a connection address from an app's WalletConnect dialog and the session shows up here.",
-  "Bağlantı isteği gönderildi — şimdi onay ekranını doldur":
-    "Connection requested — now confirm it on the approval screen",
+  "Bir dApp'te WalletConnect ile bağlan dediğinde bu uygulama açılır ve onay istemeden oturum kurulmaz.":
+    "When you tap Connect with WalletConnect in a dApp, this app opens and no session is created without your approval.",
+  "Bağlantı isteği alındı": "Pairing request received",
   "Uygulama bağlanmak istiyor": "An app wants to connect",
   "Reddet": "Reject",
   "Bilinmeyen uygulama": "Unknown app",
@@ -1368,4 +1372,45 @@ export const EN: Record<string, string> = {
   "fiyat eşlemesi yok": "no price mapping",
   "Cüzdan bulunamadı": "Wallet not found",
   "Son cüzdanı silmek için cüzdanı sıfırla.": "Reset the wallet to delete the last one.",
+  "İsim": "Name",
+  "Adres": "Address",
+  "Çık": "Exit",
+  "Özel": "Custom",
+  "İzleme cüzdanları": "Watch-only wallets",
+  "Sadece bakiye ve işlemler izlenir; özel anahtar gerekmez, gönderim ve takas kapatılır.":
+    "Only balances and activity are watched; no private key is needed, sending and swapping are disabled.",
+  "İzleme cüzdanı ekle": "Add watch-only wallet",
+  "İzleme cüzdanı eklendi": "Watch-only wallet added",
+  "İzleme cüzdanı kaldırıldı": "Watch-only wallet removed",
+  "İzlenen cüzdan": "Watched wallet",
+  "EVM adresi": "EVM address",
+  "Geçerli bir EVM adresi gir.": "Enter a valid EVM address.",
+  "Bu adres zaten izlemede.": "This address is already watched.",
+  "İzleme cüzdanı aktif": "Watch-only wallet active",
+  "İzleme cüzdanı aktif — yalnızca bakiye ve işlemler gösterilir.":
+    "Watch-only wallet active — balances and activity are shown read-only.",
+  "İzleme modunda gönderim yapılamaz; bakiye ve işlemler yalnızca görüntülenir.":
+    "Sending is disabled in watch mode; balances and activity are view-only.",
+  "İzleme cüzdanı aktif — takas yapılamaz.": "Watch-only wallet active — swapping is disabled.",
+  "İzleme cüzdanı aktif — imzalama istekleri reddedilir.":
+    "Watch-only wallet active — signing requests are rejected.",
+  "İzleme cüzdanı aktif — bağlantı onaylanamaz.":
+    "Watch-only wallet active — the connection cannot be approved.",
+  "Adres defteri": "Address book",
+  "Kayıtlı adresler gönderim yaparken ve işlem detaylarında isimle gösterilir.":
+    "Saved addresses appear by name when sending and in transaction details.",
+  "Kişi ekle": "Add contact",
+  "Kişi adı": "Contact name",
+  "Kişi olarak kaydet": "Save as contact",
+  "Kişi kaydedildi": "Contact saved",
+  "Kişi silindi": "Contact removed",
+  "Kişiyi sil": "Delete contact",
+  "Bir isim gir.": "Enter a name.",
+  "Geçerli bir adres gir.": "Enter a valid address.",
+  "Bu adres zaten kayıtlı.": "This address is already saved.",
+  "Örn. Borsa": "e.g. Exchange",
+  "Maks ücret (Gwei)": "Max fee (Gwei)",
+  "Öncelik (Gwei)": "Priority (Gwei)",
+  "Öncelik ücretinden büyük, sıfırdan büyük olmalı.":
+    "Must be greater than the priority fee and above zero.",
 };

@@ -2,6 +2,7 @@ import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { localeTag } from "@/lib/i18n";
 import { SOURCE_LOCALE, type Locale } from "@/lib/i18n/locales";
+import { convertFromUsd } from "@/lib/api/fx";
 
 let currentLocale: Locale = SOURCE_LOCALE;
 
@@ -41,22 +42,24 @@ export function formatAmount(value: number, fractionDigits = 4): string {
 }
 
 export function formatUsd(value: number): string {
-  return formatter("usd:2", {
+  const { value: v, currency } = convertFromUsd(value);
+  return formatter(`usd:2:${currency}`, {
     style: "currency",
-    currency: "USD",
+    currency,
     maximumFractionDigits: 2,
-  }).format(value);
+  }).format(v);
 }
 
 export function formatPrice(value: number): string {
   if (!Number.isFinite(value)) return "—";
   const digits = value === 0 ? 2 : value >= 1 ? 2 : value >= 0.01 ? 4 : value >= 0.0001 ? 6 : 10;
-  return formatter(`price:${digits}`, {
+  const { value: v, currency } = convertFromUsd(value);
+  return formatter(`price:${digits}:${currency}`, {
     style: "currency",
-    currency: "USD",
+    currency,
     minimumFractionDigits: 2,
     maximumFractionDigits: digits,
-  }).format(value);
+  }).format(v);
 }
 
 export function formatPercent(value: number, fractionDigits = 2): string {
@@ -69,12 +72,13 @@ export function formatPercent(value: number, fractionDigits = 2): string {
 
 export function compactUsd(value?: number): string {
   if (value == null || !Number.isFinite(value) || value === 0) return "—";
-  return formatter("usd:compact", {
+  const { value: v, currency } = convertFromUsd(value);
+  return formatter(`usd:compact:${currency}`, {
     style: "currency",
-    currency: "USD",
+    currency,
     notation: "compact",
     maximumFractionDigits: 2,
-  }).format(value);
+  }).format(v);
 }
 
 export function compactNumber(value?: number): string {
