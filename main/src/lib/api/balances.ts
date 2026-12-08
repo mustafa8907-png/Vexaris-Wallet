@@ -50,6 +50,9 @@ export async function fetchHoldings(
       if (!discovered) (chain.blockscoutUrl ? partial : noSource).push(chain.id);
 
       const merged = new Map<string, Holding>();
+      const rpcQueried = new Set(
+        (CHAIN_TOKENS[chain.id] ?? []).map((t) => t.address.toLowerCase()),
+      );
 
       if (rpc) {
         if (rpc.native > 0) {
@@ -69,7 +72,9 @@ export async function fetchHoldings(
 
       for (const token of discovered ?? []) {
         const key = token.address!.toLowerCase();
-        if (!merged.has(key)) merged.set(key, token);
+        if (merged.has(key)) continue;
+        if (rpc && rpcQueried.has(key)) continue;
+        merged.set(key, token);
       }
 
       holdings.push(...merged.values());
