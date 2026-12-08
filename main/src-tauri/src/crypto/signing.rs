@@ -74,7 +74,7 @@ fn body(tx: &Eip1559Tx) -> Vec<u8> {
 fn encode(tx: &Eip1559Tx, signature: Option<(u8, &[u8], &[u8])>) -> Vec<u8> {
     let mut payload = body(tx);
     if let Some((parity, r, s)) = signature {
-        payload.extend_from_slice(&rlp::encode_bytes(&[parity]));
+        payload.extend_from_slice(&rlp::encode_bytes(&rlp::uint(parity as u64)));
         payload.extend_from_slice(&rlp::encode_bytes(r));
         payload.extend_from_slice(&rlp::encode_bytes(s));
     }
@@ -143,7 +143,11 @@ mod tests {
 
         let rebuilt = encode(
             &tx,
-            Some((items[9][0], rlp::trimmed(&items[10]), rlp::trimmed(&items[11]))),
+            Some((
+                items[9].first().copied().unwrap_or(0),
+                rlp::trimmed(&items[10]),
+                rlp::trimmed(&items[11]),
+            )),
         );
         assert_eq!(rebuilt, raw, "çözülen alanlar yeniden kodlanınca aynı olmalı");
         assert_eq!(
@@ -166,7 +170,7 @@ mod tests {
         let recovered = VerifyingKey::recover_from_prehash(
             &digest,
             &signature,
-            RecoveryId::from_byte(items[9][0]).unwrap(),
+            RecoveryId::from_byte(items[9].first().copied().unwrap_or(0)).unwrap(),
         )
         .unwrap();
 
@@ -175,6 +179,23 @@ mod tests {
             keys::address_from_key(&key).unwrap(),
             "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
         );
+    }
+
+    #[test]
+    fn parity_zero_is_canonical_rlp() {
+        let tx = sample_tx(&[]);
+        let raw = encode(&tx, Some((0, &[0x11u8; 32], &[0x22u8; 32])));
+        let items = decode_items(&raw[1..]);
+        assert_eq!(items[9], Vec::<u8>::new(), "V=0 boş string olarak kodlanmalı");
+        assert_eq!(items[10].first(), Some(&0x11));
+    }
+
+    #[test]
+    fn parity_one_stays_single_byte() {
+        let tx = sample_tx(&[]);
+        let raw = encode(&tx, Some((1, &[0x11u8; 32], &[0x22u8; 32])));
+        let items = decode_items(&raw[1..]);
+        assert_eq!(items[9], vec![0x01]);
     }
 
     #[test]
