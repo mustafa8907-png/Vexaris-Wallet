@@ -6,6 +6,7 @@ import {
   Clock,
   Copy,
   Grid,
+  Link,
   Plus,
   Refresh,
   Segmented,
@@ -16,7 +17,7 @@ import {
 import { ExternalLink } from "@/kit/ext";
 import { ChainIcon } from "@/components/TokenIcon";
 import { getChain } from "@/lib/chains/registry";
-import { hostOf, titleFor } from "@/lib/browser/address";
+import { hostOf, titleFor, originOf } from "@/lib/browser/address";
 import { copyText, shortAddress } from "@/lib/utils";
 import { localeTag } from "@/lib/i18n";
 import { useBrowserStore } from "@/stores/browserStore";
@@ -69,6 +70,7 @@ export function BrowserMenu({ onClose }: { onClose: () => void }) {
   const clearHistory = useBrowserStore((s) => s.clearHistory);
   const clearSiteData = useBrowserStore((s) => s.clearSiteData);
   const disconnect = useBrowserStore((s) => s.disconnect);
+  const requestConnect = useBrowserStore((s) => s.requestConnect);
   const locale = useSettingsStore((s) => s.locale);
 
   const [pane, setPane] = useState<Pane>("marks");
@@ -155,6 +157,15 @@ export function BrowserMenu({ onClose }: { onClose: () => void }) {
               icon={Copy}
               disabled={!url}
               onClick={() => void copyLink()}
+            />
+            <Action
+              label={$t("Siteye bağlan")}
+              icon={Link}
+              disabled={!url || !supported || Boolean(url && connections[originOf(url)])}
+              onClick={() => {
+                requestConnect();
+                onClose();
+              }}
             />
             <Action
               label={$t("Başlangıç sayfası")}
