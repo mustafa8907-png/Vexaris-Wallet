@@ -4,7 +4,12 @@ import { t as $t } from "@/lib/i18n";
 
 const RELAY_URL = "wss://relay.walletconnect.com";
 
-const projectId = String(import.meta.env.VITE_WALLETCONNECT_PROJECT_ID ?? "").trim();
+const FALLBACK_PROJECT_ID = "8d099ea3fb1103d7d0dd68b139f703fe";
+
+const projectId = (() => {
+  const fromEnv = String(import.meta.env.VITE_WALLETCONNECT_PROJECT_ID ?? "").trim();
+  return fromEnv || FALLBACK_PROJECT_ID;
+})();
 
 export const WALLET_METADATA: SignClientTypes.Metadata = {
   name: "Vexaris Wallet",
