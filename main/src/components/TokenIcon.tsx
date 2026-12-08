@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import {
   cachedIcon,
   chainIconSources,
+  liveSources,
   markDead,
   markLoaded,
   tokenIconSources,
@@ -18,6 +19,7 @@ interface TokenIconProps {
   size?: number;
   className?: string;
   badge?: boolean;
+  iconUrl?: string;
 }
 
 export const TokenIcon = memo(function TokenIcon({
@@ -27,11 +29,12 @@ export const TokenIcon = memo(function TokenIcon({
   size = 32,
   className,
   badge = false,
+  iconUrl,
 }: TokenIconProps) {
   const chain = chainId ? getChain(chainId) : undefined;
   const sources = useMemo(
-    () => tokenIconSources(chainId ?? "", symbol, address, chain?.twSlug),
-    [chainId, symbol, address, chain?.twSlug],
+    () => tokenIconSources(chainId ?? "", symbol, address, chain?.twSlug, iconUrl),
+    [chainId, symbol, address, chain?.twSlug, iconUrl],
   );
   const url = useFirstLoaded(sources);
 
@@ -115,40 +118,39 @@ export const ChainIcon = memo(function ChainIcon({
   );
 });
 
-function useFirstLoaded(sources: string[]): string | null {
-  const [index, setIndex] = useState(0);
+const useFirstLoaded = (sources: string[]): string | null => {
   const [loaded, setLoaded] = useState<string | null>(null);
   const signature = sources.join("|");
   const hit = cachedIcon(sources);
 
   useEffect(() => {
-    setIndex(0);
+    setLoaded(null);
   }, [signature]);
 
   useEffect(() => {
     if (hit) return;
-    const url = sources[index];
-    if (!url) return;
+    const batch = liveSources(sources);
+    if (!batch.length) return;
     let cancelled = false;
-    const probe = new Image();
-    probe.onload = () => {
-      if (cancelled) return;
-      markLoaded(url);
-      setLoaded(url);
-    };
-    probe.onerror = () => {
-      if (cancelled) return;
-      markDead(url);
-      setIndex((i) => (sources[i] === url ? i + 1 : i));
-    };
-    probe.src = url;
+    for (const url of batch) {
+      const probe = new Image();
+      probe.onload = () => {
+        if (cancelled) return;
+        cancelled = true;
+        markLoaded(url);
+        setLoaded(url);
+      };
+      probe.onerror = () => {
+        if (cancelled) return;
+        markDead(url);
+      };
+      probe.src = url;
+    }
     return () => {
       cancelled = true;
-      probe.onload = null;
-      probe.onerror = null;
     };
-  }, [sources, index, hit]);
+  }, [sources, hit]);
 
   if (hit) return hit;
   return loaded != null && sources.includes(loaded) ? loaded : null;
-}
+};

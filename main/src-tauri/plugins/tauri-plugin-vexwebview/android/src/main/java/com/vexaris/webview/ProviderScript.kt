@@ -93,9 +93,15 @@ internal object ProviderScript {
       entry.reject(error);
     } else {
       if (msg.method === 'eth_requestAccounts' || msg.method === 'eth_accounts') {
+        var wasConnected = connected;
         accounts = Array.isArray(msg.result) ? msg.result.slice() : [];
         connected = accounts.length > 0;
         sync();
+        if (connected && !wasConnected) {
+          setTimeout(function () {
+            emit('connect', { chainId: chainId });
+          }, 0);
+        }
       } else if (msg.method === 'eth_chainId' && typeof msg.result === 'string') {
         chainId = msg.result;
         sync();

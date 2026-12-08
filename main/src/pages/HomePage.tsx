@@ -103,7 +103,7 @@ const TokenLine = memo(function TokenLine({
           isDust(h) && "opacity-55 hover:opacity-100",
         )}
       >
-        <TokenIcon symbol={h.tokenSymbol} chainId={h.chainId} address={h.address} size={34} badge />
+        <TokenIcon symbol={h.tokenSymbol} chainId={h.chainId} address={h.address} size={34} badge iconUrl={h.iconUrl} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span className="truncate text-[13px] font-semibold text-text">{h.tokenSymbol}</span>

@@ -306,14 +306,35 @@ export const useBrowserStore = create<BrowserState>()(
         url: string;
       }) => {
         const tab = get().tabs.find((item) => item.id === event.id);
-        if (!tab) return;
+        if (!tab) {
+          void nativeBrowser
+            .respond({
+              id: event.id,
+              requestId: event.requestId,
+              error: { code: 4900, message: $t("Tarayıcı sekmesi bulunamadı — isteği tekrar dene.") },
+            })
+            .catch(() => undefined);
+          return;
+        }
+        let settled = false;
+        const watchdog = window.setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          void fail(event.id, event.requestId, -32603, $t("İstek zaman aşımına uğradı."));
+        }, 25_000);
+        const settle = () => {
+          if (settled) return false;
+          settled = true;
+          window.clearTimeout(watchdog);
+          return true;
+        };
         const origin = originOf(event.origin) || originOf(event.url) || originOf(tab.url);
         if (!origin) {
-          void fail(event.id, event.requestId, 4900, $t("Bu sayfada cüzdan kullanılamaz."));
+          if (settle()) void fail(event.id, event.requestId, 4900, $t("Bu sayfada cüzdan kullanılamaz."));
           return;
         }
         if (get().flagged[origin]) {
-          void fail(event.id, event.requestId, 4001, $t("Bu site oltalama listesinde — istek reddedildi."));
+          if (settle()) void fail(event.id, event.requestId, 4001, $t("Bu site oltalama listesinde — istek reddedildi."));
           return;
         }
 
@@ -328,10 +349,15 @@ export const useBrowserStore = create<BrowserState>()(
           address,
           connected: Boolean(connection && address && connection.address === address),
           origin,
-          respond: (result) => void respond(event.id, event.requestId, event.method, result),
-          fail: (code, message) => void fail(event.id, event.requestId, code, message),
+          respond: (result) => {
+            if (settle()) void respond(event.id, event.requestId, event.method, result);
+          },
+          fail: (code, message) => {
+            if (settle()) void fail(event.id, event.requestId, code, message);
+          },
           revoke: () => void get().disconnect(origin),
           askConnection: (kind) => {
+            window.clearTimeout(watchdog);
             set({
               connectPrompt: {
                 tabId: event.id,
@@ -352,6 +378,7 @@ export const useBrowserStore = create<BrowserState>()(
             return true;
           },
           askApproval: (method, params) => {
+            window.clearTimeout(watchdog);
             const request: WcRequest = {
               name,
               url: origin,

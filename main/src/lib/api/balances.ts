@@ -23,6 +23,7 @@ interface BlockscoutTokenItem {
     decimals?: string | null;
     type?: string;
     reputation?: string | null;
+    icon_url?: string | null;
   };
 }
 
@@ -72,7 +73,11 @@ export async function fetchHoldings(
 
       for (const token of discovered ?? []) {
         const key = token.address!.toLowerCase();
-        if (merged.has(key)) continue;
+        const existing = merged.get(key);
+        if (existing) {
+          if (!existing.iconUrl && token.iconUrl) existing.iconUrl = token.iconUrl;
+          continue;
+        }
         if (rpc && rpcQueried.has(key)) continue;
         merged.set(key, token);
       }
@@ -141,6 +146,7 @@ async function discoverTokens(chain: Chain, address: string): Promise<Holding[] 
     const name = token?.name?.trim() || symbol;
     if (isSpamToken(symbol, name)) continue;
 
+    const iconUrl = token?.icon_url?.trim();
     out.push({
       chainId: chain.id,
       tokenSymbol: symbol,
@@ -149,6 +155,7 @@ async function discoverTokens(chain: Chain, address: string): Promise<Holding[] 
       decimals: Number.isFinite(decimals) ? decimals : 18,
       amount,
       usdValue: 0,
+      ...(iconUrl ? { iconUrl } : {}),
     });
   }
   return out;

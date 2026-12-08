@@ -60,6 +60,9 @@ export const EN: Record<string, string> = {
   "Bu imzalama yöntemi güvenlik için kapalı.": "This signing method is disabled for security.",
   "Bu sayfada cüzdan kullanılamaz.": "The wallet cannot be used on this page.",
   "Bu site cüzdan adresini görmek istiyor.": "This site wants to see your wallet address.",
+  "Tarayıcı sekmesi bulunamadı — isteği tekrar dene.":
+    "Browser tab not found — retry the request.",
+  "İstek zaman aşımına uğradı.": "The request timed out.",
   "Bu site cüzdana bağlı değil — önce bağlan.":
     "This site is not connected to the wallet — connect first.",
   "Bu site oltalama listesinde — bağlanma": "This site is on the phishing list — do not connect",

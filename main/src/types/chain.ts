@@ -55,6 +55,7 @@ export interface TokenAmount {
   price?: number;
   change24h?: number;
   confidence?: number;
+  iconUrl?: string;
 }
 
 export interface Holding extends TokenAmount {

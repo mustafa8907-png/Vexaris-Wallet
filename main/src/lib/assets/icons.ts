@@ -65,6 +65,10 @@ export function cachedIcon(sources: string[]): string | null {
   return null;
 }
 
+export function liveSources(sources: string[]): string[] {
+  return sources.filter((url) => !dead.has(url));
+}
+
 function bundledChain(chainId: string): string[] {
   const file = BUNDLED_CHAIN_ICONS[chainId];
   return file ? [`/icons/chains/${file}`] : [];
@@ -75,11 +79,13 @@ export function tokenIconSources(
   symbol: string,
   address?: string,
   slug?: string,
+  iconUrl?: string,
 ): string[] {
   const folder = slug ?? TW_SLUGS[chainId];
 
   if (!address) {
     return [
+      ...(iconUrl ? [iconUrl] : []),
       ...bundledChain(chainId),
       ...(folder ? candidates(`blockchains/${folder}/info/logo.png`) : []),
       ...symbolFallbackSources(symbol),
@@ -89,6 +95,7 @@ export function tokenIconSources(
   const key = /^0x[0-9a-fA-F]{40}$/.test(address) ? toChecksumAddress(address) : address;
 
   return [
+    ...(iconUrl ? [iconUrl] : []),
     ...(folder ? candidates(`blockchains/${folder}/assets/${key}/logo.png`) : []),
     ...(folder === "solana"
       ? candidates(`blockchains/solana/assets/${address}/logo.png`)

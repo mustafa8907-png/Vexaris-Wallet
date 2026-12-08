@@ -334,7 +334,7 @@ export function TokenDetailPage() {
         <Card className="p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <TokenIcon symbol={displaySymbol} chainId={geckoMode ? "" : chainId} address={address} size={46} />
+              <TokenIcon symbol={displaySymbol} chainId={geckoMode ? "" : chainId} address={address} size={46} iconUrl={geckoMode ? undefined : holding?.iconUrl} />
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h1 className="truncate font-display text-[17px] font-semibold tracking-tight text-text">{displayName}</h1>
