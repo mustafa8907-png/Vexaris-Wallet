@@ -1,6 +1,7 @@
 import type { Holding } from "@/types/chain";
 import { getChain } from "@/lib/chains/registry";
 import { STABLE_SYMBOLS } from "@/lib/chains/tokens";
+import { fetchJson } from "./http";
 import {
   coinId,
   llamaChart,
@@ -78,7 +79,63 @@ export async function fetchCoinSeries(
   const id = coinId(getChain(chainId), address);
   if (!id) return [];
   const charts = await llamaChart([id], range);
-  return charts[id] ?? [];
+  const series = charts[id] ?? [];
+  if (series.length > 1 || !address) return series;
+  const fallback = await coinGeckoSeries(chainId, address, range).catch(() => [] as SeriesPoint[]);
+  return fallback.length > 1 ? fallback : series;
+}
+
+const CG_PLATFORMS: Record<string, string> = {
+  ethereum: "ethereum",
+  polygon: "polygon-pos",
+  bsc: "binance-smart-chain",
+  arbitrum: "arbitrum-one",
+  optimism: "optimistic-ethereum",
+  base: "base",
+  avalanche: "avalanche",
+  sonic: "sonic-chain",
+  linea: "linea",
+  unichain: "unichain",
+};
+
+const CG_RANGE_DAYS: Record<ChartRange, number> = {
+  "1h": 1,
+  "24h": 1,
+  "7d": 7,
+  "30d": 30,
+  "90d": 90,
+  "1y": 365,
+};
+
+const cgSeriesCache = new Map<string, { ts: number; series: SeriesPoint[] }>();
+const CG_TTL_MS = 10 * 60_000;
+
+async function coinGeckoSeries(
+  chainId: string,
+  address: string,
+  range: ChartRange,
+): Promise<SeriesPoint[]> {
+  const platform = CG_PLATFORMS[chainId];
+  if (!platform) return [];
+  const key = `${platform}|${address.toLowerCase()}|${range}`;
+  const hit = cgSeriesCache.get(key);
+  if (hit && Date.now() - hit.ts < CG_TTL_MS) return hit.series;
+
+  const lowered = address.toLowerCase();
+  const meta = await fetchJson<{ id?: string }>(
+    `https://api.coingecko.com/api/v3/coins/${platform}/contract/${lowered}`,
+    {},
+    12_000,
+  );
+  if (!meta?.id) return [];
+  const data = await fetchJson<{ prices?: [number, number][] }>(
+    `https://api.coingecko.com/api/v3/coins/${meta.id}/market_chart?vs_currency=usd&days=${CG_RANGE_DAYS[range]}`,
+    {},
+    15_000,
+  );
+  const series = (data.prices ?? []).map(([t, v]) => ({ t, v }));
+  if (series.length > 1) cgSeriesCache.set(key, { ts: Date.now(), series });
+  return series;
 }
 
 function flatSeries(value: number, range: ChartRange): SeriesPoint[] {

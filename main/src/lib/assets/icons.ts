@@ -1,4 +1,5 @@
 import { toChecksumAddress } from "@/lib/crypto/keccak";
+import { getChain } from "@/lib/chains/registry";
 import { BUNDLED_CHAIN_ICONS, BUNDLED_TOKEN_ICONS } from "./bundled";
 
 
@@ -105,9 +106,20 @@ export function chainIconSources(chainId: string, slug?: string): string[] {
   ];
 }
 
-function evmTokenSources(_chainId: string, address: string): string[] {
+function evmTokenSources(chainId: string, address: string): string[] {
   if (!/^0x[0-9a-fA-F]{40}$/.test(address)) return [];
-  return [`https://tokens.1inch.io/${address.toLowerCase()}.png`];
+  const lower = address.toLowerCase();
+  const numeric = getChain(chainId)?.chainId;
+  return [
+    `https://tokens-data.1inch.io/images/${lower}.png`,
+    `https://tokens.1inch.io/${lower}.png`,
+    ...(numeric
+      ? [
+          `https://cdn.jsdelivr.net/gh/SmolDapp/tokenAssets@main/tokens/${numeric}/${lower}/logo-128.png`,
+          `https://assets.smold.app/api/token/${numeric}/${lower}/logo-128.png`,
+        ]
+      : []),
+  ];
 }
 
 const SYMBOL_ASSET_IDS: Record<string, string> = {
