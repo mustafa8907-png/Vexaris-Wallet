@@ -70,7 +70,9 @@ export async function executeBrowserRequest(request: WcRequest): Promise<unknown
       const number = requestedChainNumber(request.params);
       const chain = number === null ? undefined : findChainByNumber(number);
       if (!chain || chain.kind !== "evm") {
-        throw new WcExecutionError($t("Bu ağ cüzdanda tanımlı değil."));
+        const error = new WcExecutionError($t("Bu ağ cüzdanda tanımlı değil."));
+        error.code = 4902;
+        throw error;
       }
       await useBrowserStore.getState().setTabChain(source.tabId, chain.id);
       return null;

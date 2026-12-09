@@ -17,7 +17,9 @@ import {
   decodePersonalMessage,
 } from "./requests";
 
-export class WcExecutionError extends Error {}
+export class WcExecutionError extends Error {
+  code?: number;
+}
 
 export interface TokenMeta {
   symbol: string;

@@ -54,7 +54,8 @@ function RequestScreen({ request, waiting }: { request: WcRequest; waiting: numb
       await resolve(request, result);
       toast(request.method === "eth_sendTransaction" ? $t("İşlem gönderildi") : $t("İmzalandı"), "success");
     } catch (error) {
-      await reject(request);
+      const code = error instanceof WcExecutionError && typeof error.code === "number" ? error.code : undefined;
+      await reject(request, code ? { code, message: error instanceof Error ? error.message : "" } : undefined);
       toast(error instanceof Error ? error.message : $t("İstek yürütülemedi"), "error");
       console.warn($t("WalletConnect talebi yürütülemedi"), error);
     } finally {

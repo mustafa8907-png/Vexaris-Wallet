@@ -79,10 +79,12 @@ function permissions(address: string, origin: string) {
 export function requestedChainNumber(params: unknown): number | null {
   const list = Array.isArray(params) ? params : [params];
   const first = list.find((item): item is Record<string, unknown> => typeof item === "object" && item !== null);
-  const raw = typeof first?.chainId === "string" ? first.chainId.trim() : "";
-  if (!raw) return null;
-  const value = raw.startsWith("0x") ? Number.parseInt(raw.slice(2), 16) : Number.parseInt(raw, 10);
-  return Number.isFinite(value) ? value : null;
+  const raw = first?.chainId;
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value) return null;
+  const parsed = value.startsWith("0x") ? Number.parseInt(value.slice(2), 16) : Number.parseInt(value, 10);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 export async function routeProviderRequest(

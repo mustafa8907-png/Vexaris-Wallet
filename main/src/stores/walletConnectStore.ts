@@ -82,7 +82,7 @@ interface WalletConnectState {
   rejectProposal: () => Promise<void>;
   disconnect: (topic: string) => Promise<void>;
   resolveRequest: (request: WcRequest, result: unknown) => Promise<void>;
-  rejectRequest: (request?: WcRequest) => Promise<void>;
+  rejectRequest: (request?: WcRequest, error?: { code: number; message: string }) => Promise<void>;
   enqueueBrowserRequest: (request: WcRequest) => void;
   dropBrowserTab: (tabId: string) => void;
   refresh: () => void;
@@ -392,9 +392,11 @@ export const useWalletConnectStore = create<WalletConnectState>()((set, get) => 
       await answer(request, { result });
     },
 
-    rejectRequest: async (request) => {
+    rejectRequest: async (request, error) => {
       const target = request ?? get().request;
-      if (target) await answer(target, { error: getSdkError("USER_REJECTED") });
+      if (target) {
+        await answer(target, { error: error ?? getSdkError("USER_REJECTED") });
+      }
     },
 
     enqueueBrowserRequest: (request) => {
