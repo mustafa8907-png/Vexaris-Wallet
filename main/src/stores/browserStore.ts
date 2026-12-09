@@ -845,7 +845,20 @@ export const useBrowserStore = create<BrowserState>()(
         clearHistory: () => set({ history: [] }),
 
         clearSiteData: async () => {
-          if (get().supported) await nativeBrowser.clearData().catch(() => undefined);
+          if (get().supported) {
+            const snapshot: [string, string][] = [];
+            for (let index = 0; index < localStorage.length; index += 1) {
+              const key = localStorage.key(index);
+              const value = key ? localStorage.getItem(key) : null;
+              if (key && value !== null) snapshot.push([key, value]);
+            }
+            await nativeBrowser.clearData().catch(() => undefined);
+            for (const [key, value] of snapshot) {
+              try {
+                localStorage.setItem(key, value);
+              } catch {}
+            }
+          }
           set({ connections: {}, flagged: {} });
           syncAll();
           toast($t("Site verileri ve bağlantılar temizlendi"), "success");
