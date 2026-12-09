@@ -20,6 +20,7 @@ export interface BiometricResult {
 let status: Status | null = null;
 let lastEnrollAt = 0;
 let lastDecryptFailed = false;
+let keyInvalidated = false;
 
 function readStored(): string | null {
   try {
@@ -65,7 +66,7 @@ export async function biometricAvailable(force = false): Promise<boolean> {
 export async function shouldEnrollBiometric(): Promise<boolean> {
   if (!(await biometricAvailable())) return false;
   if (Date.now() - lastEnrollAt < RETRY_AFTER_MS) return false;
-  return !hasBiometricSecret() || lastDecryptFailed;
+  return !hasBiometricSecret() || keyInvalidated;
 }
 
 function promptOptions(allowDeviceCredential: boolean) {
@@ -115,6 +116,7 @@ export async function enrollBiometric(secret: string): Promise<BiometricResult> 
       }
       writeStored(encrypted.data);
       lastDecryptFailed = false;
+      keyInvalidated = false;
       return { ok: true };
     } catch (error) {
       lastError = String(error);
@@ -124,10 +126,15 @@ export async function enrollBiometric(secret: string): Promise<BiometricResult> 
   return { ok: false, error: lastError };
 }
 
-export async function decryptBiometricSecret(): Promise<string | null> {
-  if (!(await biometricAvailable())) return null;
+export type BiometricDecrypt =
+  | { kind: "secret"; secret: string }
+  | { kind: "cancelled" }
+  | { kind: "transient" };
+
+export async function decryptBiometricSecret(): Promise<BiometricDecrypt> {
+  if (!(await biometricAvailable())) return { kind: "transient" };
   const stored = readStored();
-  if (!stored) return null;
+  if (!stored) return { kind: "cancelled" };
 
   for (const allowDeviceCredential of [true, false]) {
     try {
@@ -137,21 +144,22 @@ export async function decryptBiometricSecret(): Promise<string | null> {
       });
       if (decrypted.data) {
         lastDecryptFailed = false;
-        return decrypted.data;
+        keyInvalidated = false;
+        return { kind: "secret", secret: decrypted.data };
       }
     } catch (error) {
-      if (isCancelled(error)) return null;
+      if (isCancelled(error)) return { kind: "cancelled" };
       if (isInvalidKey(error)) {
         clearBiometricSecret();
+        keyInvalidated = true;
         lastDecryptFailed = true;
-        return null;
+        return { kind: "cancelled" };
       }
     }
   }
 
-  clearBiometricSecret();
   lastDecryptFailed = true;
-  return null;
+  return { kind: "transient" };
 }
 
 export function biometricNeedsReenroll(): boolean {

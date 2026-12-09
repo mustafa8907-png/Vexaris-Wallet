@@ -11,6 +11,7 @@ import {
   clearBiometricSecret,
   decryptBiometricSecret,
   enrollBiometric,
+  hasBiometricSecret,
   shouldEnrollBiometric,
 } from "@/lib/biometric";
 import { shortAddress } from "@/lib/utils";
@@ -103,34 +104,46 @@ export function UnlockPage() {
     setTimeout(() => navigate("/", { replace: true }), 260);
   }, [navigate]);
 
-  const tryBiometric = useCallback(async (): Promise<boolean> => {
-    if (busyRef.current) return false;
+  const tryBiometric = useCallback(async (): Promise<"unlocked" | "cancelled" | "transient"> => {
+    if (busyRef.current) return "transient";
     busyRef.current = true;
     setBusy(true);
     setError(null);
-    const secret = await decryptBiometricSecret();
-    if (!secret) {
+    const result = await decryptBiometricSecret();
+    if (result.kind !== "secret") {
       busyRef.current = false;
       setBusy(false);
-      return false;
+      return result.kind === "cancelled" ? "cancelled" : "transient";
     }
-    const ok = await unlock(secret, selectedId ?? undefined);
+    const ok = await unlock(result.secret, selectedId ?? undefined);
     busyRef.current = false;
     setBusy(false);
     if (!ok) {
       const storeErr = useWalletStore.getState().error;
       if (storeErr) setError(storeErr);
       clearBiometricSecret();
-      return false;
+      return "cancelled";
     }
     openWallet();
-    return true;
+    return "unlocked";
   }, [openWallet, selectedId, unlock]);
+
+  const bioRetries = useRef(2);
 
   useEffect(() => {
     if (!isSetUp || unlocked || wallets.length === 0 || bioTried.current || !bioReady) return;
     bioTried.current = true;
-    void tryBiometric();
+    let timer = 0;
+    const attemptOnce = async () => {
+      const outcome = await tryBiometric();
+      if (outcome !== "transient") return;
+      if (bioRetries.current <= 0 || !hasBiometricSecret()) return;
+      if (document.visibilityState !== "visible") return;
+      bioRetries.current -= 1;
+      timer = window.setTimeout(() => void attemptOnce(), 2500);
+    };
+    void attemptOnce();
+    return () => window.clearTimeout(timer);
   }, [bioReady, isSetUp, tryBiometric, unlocked, wallets.length]);
 
   const attempt = useCallback(
