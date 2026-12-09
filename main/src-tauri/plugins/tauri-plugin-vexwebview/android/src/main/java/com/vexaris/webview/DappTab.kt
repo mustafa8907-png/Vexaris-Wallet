@@ -98,7 +98,7 @@ internal class DappTab(
     if (messageListener) {
       WebViewCompat.addWebMessageListener(view, "vexBridge", setOf("*")) { _, message, origin, isMainFrame, replyProxy ->
         val body = try { message.data } catch (e: IllegalStateException) { null }
-        if (body != null) host.onProviderMessage(this, body, originUrl(origin), isMainFrame, replyProxy)
+        if (body != null && isMainFrame) host.onProviderMessage(this, body, originUrl(origin), isMainFrame, replyProxy)
       }
     } else {
       view.addJavascriptInterface(Bridge(), "VexBridge")
