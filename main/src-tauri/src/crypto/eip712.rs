@@ -362,7 +362,8 @@ fn text(value: &Value) -> Result<String, String> {
 }
 
 fn address_bytes(value: &Value) -> Result<[u8; 20], String> {
-    let raw_text = text(value)?.trim();
+    let binding = text(value)?;
+    let raw_text = binding.trim();
     let hex_text = raw_text
         .strip_prefix("0x")
         .or_else(|| raw_text.strip_prefix("0X"))
