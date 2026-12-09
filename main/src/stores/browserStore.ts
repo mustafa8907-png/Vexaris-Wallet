@@ -479,6 +479,13 @@ export const useBrowserStore = create<BrowserState>()(
               address,
               source: { kind: "browser", tabId: tab.id, requestId: event.requestId, token: event.token },
             };
+            get().logDiag({
+              kind: "prompt",
+              method,
+              origin: hostOf(origin),
+              requestId: event.requestId,
+              detail: `sign ${clip(params, 120)}`,
+            });
             useWalletConnectStore.getState().enqueueBrowserRequest(request);
           },
         });

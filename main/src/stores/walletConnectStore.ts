@@ -3,6 +3,7 @@ import type { SessionTypes, SignClientTypes, Verify } from "@walletconnect/types
 import { getSdkError } from "@walletconnect/utils";
 import { t as $t } from "@/lib/i18n";
 import { toast } from "@/stores/toastStore";
+import { useBrowserStore } from "@/stores/browserStore";
 import { useWalletStore } from "@/stores/walletStore";
 import { isWatchActive } from "@/stores/watchStore";
 import {
@@ -154,6 +155,17 @@ export const useWalletConnectStore = create<WalletConnectState>()((set, get) => 
   const answer = async (request: WcRequest, response: { result?: unknown; error?: { code: number; message: string } }) => {
     if (request.source?.kind === "browser") {
       const { tabId, requestId, token } = request.source;
+      useBrowserStore.getState().logDiag({
+        kind: response.error ? "failed" : "responded",
+        method: request.method,
+        origin: request.url,
+        requestId,
+        detail: response.error
+          ? `${response.error.code} ${response.error.message}`
+          : typeof response.result === "string"
+            ? response.result
+            : "ok",
+      });
       await nativeBrowser
         .respond({
           id: tabId,
