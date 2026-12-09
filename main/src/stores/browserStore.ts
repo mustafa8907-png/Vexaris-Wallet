@@ -67,6 +67,7 @@ export interface ConnectPrompt {
   favicon: string;
   chainKey: string;
   phishing: boolean;
+  token?: string;
 }
 
 export interface Viewport {
@@ -370,6 +371,7 @@ export const useBrowserStore = create<BrowserState>()(
               favicon: tab.favicon,
               chainKey: tab.chainKey,
               phishing: Boolean(get().flagged[origin]),
+              token: event.token,
             };
             const current = get().connectPrompt;
             if (current) {
@@ -779,6 +781,7 @@ export const useBrowserStore = create<BrowserState>()(
             prompt.requestId,
             prompt.kind === "permissions" ? "wallet_requestPermissions" : "eth_requestAccounts",
             result,
+            prompt.token,
           );
           for (const entry of sameOrigin) {
             await respond(
@@ -796,6 +799,7 @@ export const useBrowserStore = create<BrowserState>()(
                     },
                   ]
                 : [address],
+              entry.token,
             );
           }
           toast($t("{0} bağlandı", [connection.name]), "success");
@@ -808,9 +812,9 @@ export const useBrowserStore = create<BrowserState>()(
           const sameOrigin = queued.filter((entry) => entry.origin === prompt.origin);
           const rest = queued.filter((entry) => entry.origin !== prompt.origin);
           set({ connectQueue: rest, connectPrompt: rest[0] ?? null });
-          await fail(prompt.tabId, prompt.requestId, 4001, $t("Bağlantı reddedildi"));
+          await fail(prompt.tabId, prompt.requestId, 4001, $t("Bağlantı reddedildi"), prompt.token);
           for (const entry of sameOrigin) {
-            await fail(entry.tabId, entry.requestId, 4001, $t("Bağlantı reddedildi"));
+            await fail(entry.tabId, entry.requestId, 4001, $t("Bağlantı reddedildi"), entry.token);
           }
         },
 

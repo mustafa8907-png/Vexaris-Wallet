@@ -7,6 +7,8 @@ internal object ProviderScript {
 
   private const val PROVIDER = """
 (function () {
+  if (window.__vexReady) return;
+  window.__vexReady = true;
   if (window.top !== window.self) return;
 
   var init = window.__vexInit || {};
