@@ -54,6 +54,7 @@ internal object ProviderScript {
       }
       var id = nextId++;
       pending[id] = { resolve: resolve, reject: reject };
+      if (method === 'eth_requestAccounts' || method === 'eth_accounts') sendBeacon();
       try {
         bridge.postMessage(JSON.stringify({
           id: id,
@@ -72,9 +73,7 @@ internal object ProviderScript {
     var msg;
     try { msg = JSON.parse(json); } catch (e) { return; }
     if (!msg) return;
-    if (msg.token && msg.token !== frameToken) return;
-
-    if (msg.type === 'event') {
+    if (msg.token && msg.token !== frameToken) return;    if (msg.type === 'event') {
       if (msg.name === 'chainChanged') {
         chainId = msg.data;
         connected = accounts.length > 0;
@@ -119,6 +118,33 @@ internal object ProviderScript {
       entry.resolve(msg.result);
     }
   };
+
+  var beaconId = -1000000;
+  function sendBeacon() {
+    try {
+      var bridge = window.vexBridge || window.VexBridge;
+      if (!bridge || typeof bridge.postMessage !== 'function') return;
+      bridge.postMessage(JSON.stringify({
+        id: beaconId--,
+        method: '__vex_debug',
+        params: [{
+          token: frameToken,
+          href: String(window.location.href).slice(0, 300),
+          top: window.top === window.self,
+          readyState: document.readyState,
+          eth: typeof window.ethereum,
+          vexaris: Boolean(window.ethereum && window.ethereum.isVexaris),
+          bridge: window.vexBridge ? 'listener' : (window.VexBridge ? 'interface' : 'none'),
+          chainId: chainId,
+          connected: connected,
+          accounts: accounts.length,
+          pending: Object.keys(pending).length
+        }]
+      }));
+    } catch (e) { }
+  }
+  setTimeout(sendBeacon, 50);
+  setInterval(sendBeacon, 5000);
 
   if (window.__vexPending && window.__vexPending.length) {
     var queued = window.__vexPending.splice(0);

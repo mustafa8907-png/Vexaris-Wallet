@@ -76,6 +76,23 @@ export interface Viewport {
   height: number;
 }
 
+export interface DiagEntry {
+  id: number;
+  at: number;
+  kind: "request" | "prompt" | "queued" | "responded" | "failed" | "timeout" | "debug";
+  method: string;
+  origin: string;
+  requestId: number;
+  detail: string;
+}
+
+let diagCounter = 0;
+const lastBeacons = new Map<string, string>();
+const clip = (value: unknown, max = 220) => {
+  const text = typeof value === "string" ? value : JSON.stringify(value);
+  return typeof text === "string" && text.length > max ? `${text.slice(0, max)}…` : (text ?? "");
+};
+
 interface BrowserState {
   supported: boolean;
   ready: boolean;
@@ -86,6 +103,7 @@ interface BrowserState {
   history: HistoryEntry[];
   connectPrompt: ConnectPrompt | null;
   connectQueue: ConnectPrompt[];
+  diagLog: DiagEntry[];
   flagged: Record<string, boolean>;
   viewport: Viewport;
   present: boolean;
@@ -115,6 +133,8 @@ interface BrowserState {
   approveConnect: () => Promise<void>;
   rejectConnect: () => Promise<void>;
   disconnect: (origin: string) => Promise<void>;
+  logDiag: (entry: Omit<DiagEntry, "id" | "at">) => void;
+  clearDiagLog: () => void;
   toggleBookmark: (url: string, title: string, favicon: string) => void;
   removeBookmark: (id: string) => void;
   clearHistory: () => void;
@@ -264,11 +284,28 @@ export const useBrowserStore = create<BrowserState>()(
         }
       };
 
-      const respond = (tabId: string, requestId: number, method: string, result: unknown, token?: string) =>
-        nativeBrowser.respond({ id: tabId, requestId, method, result, token }).catch(() => undefined);
+      const respond = (tabId: string, requestId: number, method: string, result: unknown, token?: string) => {
+        get().logDiag({
+          kind: "responded",
+          method,
+          origin: "",
+          requestId,
+          detail: clip(result, 160),
+        });
+        return nativeBrowser.respond({ id: tabId, requestId, method, result, token }).catch(() => undefined);
+      };
 
-      const fail = (tabId: string, requestId: number, code: number, message: string, token?: string) =>
-        nativeBrowser.respond({ id: tabId, requestId, error: { code, message }, token }).catch(() => undefined);
+      const fail = (tabId: string, requestId: number, code: number, message: string, token?: string) => {
+        get().logDiag({
+          kind: "failed",
+          method: "",
+          origin: "",
+          requestId,
+          detail: `${code} ${clip(message, 140)}`,
+        });
+        toast($t("dApp isteği başarısız [{0}]: {1}", [String(code), clip(message, 80)]), "error");
+        return nativeBrowser.respond({ id: tabId, requestId, error: { code, message }, token }).catch(() => undefined);
+      };
 
       const onState = (state: NativeTabState) => {
         const tab = get().tabs.find((item) => item.id === state.id);
@@ -307,6 +344,32 @@ export const useBrowserStore = create<BrowserState>()(
         url: string;
         token?: string;
       }) => {
+        if (event.method === "__vex_debug") {
+          const info = Array.isArray(event.params) && event.params[0] ? event.params[0] : {};
+          const detail = clip(info, 400);
+          const key = `${event.id}:${typeof info === "object" && info ? String((info as { token?: string }).token) : ""}`;
+          if (lastBeacons.get(key) !== detail) {
+            lastBeacons.set(key, detail);
+            get().logDiag({
+              kind: "debug",
+              method: "beacon",
+              origin: hostOf(originOf(event.origin) || event.url),
+              requestId: event.requestId,
+              detail,
+            });
+          }
+          void nativeBrowser
+            .respond({ id: event.id, requestId: event.requestId, method: event.method, result: null, token: event.token })
+            .catch(() => undefined);
+          return;
+        }
+        get().logDiag({
+          kind: "request",
+          method: event.method,
+          origin: hostOf(originOf(event.origin) || event.url),
+          requestId: event.requestId,
+          detail: `${event.id}${event.token ? " frame" : ""}`,
+        });
         const tab = get().tabs.find((item) => item.id === event.id);
         if (!tab) {
           void nativeBrowser
@@ -323,6 +386,13 @@ export const useBrowserStore = create<BrowserState>()(
         const watchdog = window.setTimeout(() => {
           if (settled) return;
           settled = true;
+          get().logDiag({
+            kind: "timeout",
+            method: event.method,
+            origin: hostOf(originOf(event.origin) || event.url),
+            requestId: event.requestId,
+            detail: "25s",
+          });
           void fail(event.id, event.requestId, -32603, $t("İstek zaman aşımına uğradı."), event.token);
         }, 25_000);
         const settle = () => {
@@ -372,6 +442,13 @@ export const useBrowserStore = create<BrowserState>()(
               phishing: Boolean(get().flagged[origin]),
             };
             const current = get().connectPrompt;
+            get().logDiag({
+              kind: current ? "queued" : "prompt",
+              method: kind === "permissions" ? "wallet_requestPermissions" : "eth_requestAccounts",
+              origin: hostOf(origin),
+              requestId: event.requestId,
+              detail: current ? current.origin : "",
+            });
             if (current) {
               set({ connectQueue: [...get().connectQueue, entry] });
               return;
@@ -479,6 +556,7 @@ export const useBrowserStore = create<BrowserState>()(
         history: [],
         connectPrompt: null,
         connectQueue: [],
+        diagLog: [],
         flagged: {},
         viewport: { x: 0, y: 0, width: 0, height: 0 },
         present: false,
@@ -774,6 +852,13 @@ export const useBrowserStore = create<BrowserState>()(
           const sameOrigin = queued.filter((entry) => entry.origin === prompt.origin);
           const rest = queued.filter((entry) => entry.origin !== prompt.origin);
           set({ connectQueue: rest, connectPrompt: rest[0] ?? null });
+          get().logDiag({
+            kind: "responded",
+            method: prompt.kind === "permissions" ? "wallet_requestPermissions" : "eth_requestAccounts",
+            origin: hostOf(prompt.origin),
+            requestId: prompt.requestId,
+            detail: `approve ${clip(address, 14)}`,
+          });
           await respond(
             prompt.tabId,
             prompt.requestId,
@@ -808,10 +893,29 @@ export const useBrowserStore = create<BrowserState>()(
           const sameOrigin = queued.filter((entry) => entry.origin === prompt.origin);
           const rest = queued.filter((entry) => entry.origin !== prompt.origin);
           set({ connectQueue: rest, connectPrompt: rest[0] ?? null });
+          get().logDiag({
+            kind: "failed",
+            method: prompt.kind === "permissions" ? "wallet_requestPermissions" : "eth_requestAccounts",
+            origin: hostOf(prompt.origin),
+            requestId: prompt.requestId,
+            detail: "4001 user rejected",
+          });
           await fail(prompt.tabId, prompt.requestId, 4001, $t("Bağlantı reddedildi"));
           for (const entry of sameOrigin) {
             await fail(entry.tabId, entry.requestId, 4001, $t("Bağlantı reddedildi"));
           }
+        },
+
+        logDiag: (entry) => {
+          diagCounter += 1;
+          set((state) => ({
+            diagLog: [{ id: diagCounter, at: Date.now(), ...entry }, ...state.diagLog].slice(0, 60),
+          }));
+        },
+
+        clearDiagLog: () => {
+          lastBeacons.clear();
+          set({ diagLog: [] });
         },
 
         disconnect: async (origin) => {

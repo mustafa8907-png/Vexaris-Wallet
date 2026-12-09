@@ -4,6 +4,7 @@ import {
   Box,
   Bookmark,
   Clock,
+  cn,
   Copy,
   Grid,
   Link,
@@ -24,7 +25,7 @@ import { useBrowserStore } from "@/stores/browserStore";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { toast } from "@/stores/toastStore";
 
-type Pane = "marks" | "history" | "sites";
+type Pane = "marks" | "history" | "sites" | "diag";
 
 type IconType = ComponentType<{ size?: number | string; className?: string }>;
 
@@ -59,6 +60,8 @@ export function BrowserMenu({ onClose }: { onClose: () => void }) {
   const bookmarks = useBrowserStore((s) => s.bookmarks);
   const history = useBrowserStore((s) => s.history);
   const connections = useBrowserStore((s) => s.connections);
+  const diagLog = useBrowserStore((s) => s.diagLog);
+  const clearDiagLog = useBrowserStore((s) => s.clearDiagLog);
   const supported = useBrowserStore((s) => s.supported);
   const openTab = useBrowserStore((s) => s.openTab);
   const go = useBrowserStore((s) => s.go);
@@ -98,6 +101,7 @@ export function BrowserMenu({ onClose }: { onClose: () => void }) {
     { value: "marks", label: `${$t("Yer imleri")} ${bookmarks.length}` },
     { value: "history", label: `${$t("Geçmiş")} ${history.length}` },
     { value: "sites", label: `${$t("Bağlı siteler")} ${sites.length}` },
+    { value: "diag", label: `${$t("Tanılama")} ${diagLog.length}` },
   ];
 
   return (
@@ -174,6 +178,12 @@ export function BrowserMenu({ onClose }: { onClose: () => void }) {
                 void goHome();
                 onClose();
               }}
+            />
+            <Action
+              label={$t("Tanılama")}
+              icon={Terminal}
+              tone="text-info"
+              onClick={() => setPane("diag")}
             />
             <Action
               label={wiping ? $t("Emin misin?") : $t("Site verilerini temizle")}
@@ -320,6 +330,67 @@ export function BrowserMenu({ onClose }: { onClose: () => void }) {
                   ))}
                 </ul>
               ))}
+
+            {pane === "diag" && (
+              <div>
+                <div className="mb-2 flex gap-2">
+                  <button
+                    onClick={async () => {
+                      const text = diagLog
+                        .map((entry) =>
+                          `${new Date(entry.at).toLocaleTimeString(localeTag(locale))} [${entry.kind}] ${entry.method} ${entry.origin} #${entry.requestId} ${entry.detail}`,
+                        )
+                        .join("\n");
+                      const ok = await copyText(text || "bos");
+                      toast(ok ? $t("Tanı günlüğü kopyalandı") : $t("Kopyalanamadı — panoya erişim kapalı"), ok ? "success" : "error");
+                    }}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-ctrl border border-line bg-surface2 py-2 text-[11px] text-muted transition-colors hover:border-brand/35 hover:text-text"
+                  >
+                    <Copy size={12} /> {$t("Tanı günlüğünü kopyala")}
+                  </button>
+                  <button
+                    onClick={clearDiagLog}
+                    className="flex items-center justify-center gap-1.5 rounded-ctrl border border-line bg-surface2 py-2 text-[11px] text-muted transition-colors hover:border-danger/35 hover:text-danger"
+                  >
+                    <Trash size={12} /> {$t("Temizle")}
+                  </button>
+                </div>
+                {diagLog.length === 0 ? (
+                  <Empty
+                    text={$t("Tanı günlüğü boş")}
+                    hint={$t("Bir dApp aç; sayfa durumu ve istek akıbeti burada listelenir.")}
+                  />
+                ) : (
+                  <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface2 font-mono">
+                    {diagLog.map((entry) => (
+                      <li key={entry.id} className="px-3 py-2">
+                        <div className="flex items-center gap-2 text-[10px]">
+                          <span
+                            className={cn(
+                              "rounded px-1.5 py-0.5 font-sans text-[9px] font-semibold uppercase",
+                              entry.kind === "failed" || entry.kind === "timeout"
+                                ? "bg-danger/15 text-danger"
+                                : entry.kind === "responded"
+                                  ? "bg-ok/15 text-ok"
+                                  : entry.kind === "debug"
+                                    ? "bg-info/15 text-info"
+                                    : "bg-surface3 text-muted",
+                            )}
+                          >
+                            {entry.kind}
+                          </span>
+                          <span className="truncate text-[11px] text-text">{entry.method || "—"}</span>
+                          <span className="ml-auto shrink-0 text-muted">{stamp(entry.at)}</span>
+                        </div>
+                        <div className="mt-0.5 break-all text-[10px] text-muted">
+                          {entry.origin ? `${entry.origin} · ` : ""}#{entry.requestId} {entry.detail}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

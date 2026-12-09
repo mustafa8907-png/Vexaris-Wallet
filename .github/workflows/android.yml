@@ -3,7 +3,7 @@ name: Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, debug/dapp-diag]
 
 concurrency:
   group: ci-android-${{ github.ref }}
@@ -87,6 +87,16 @@ jobs:
         with:
           tag_name: apk-continuous
           name: "Android APK (rolling)"
+          prerelease: true
+          overwrite_files: true
+          files: main/src-tauri/gen/android/app/build/outputs/apk/**/release/*.apk
+
+      - name: Publish to debug release
+        if: github.ref == 'refs/heads/debug/dapp-diag'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-debug
+          name: "Android APK (debug diagnostics)"
           prerelease: true
           overwrite_files: true
           files: main/src-tauri/gen/android/app/build/outputs/apk/**/release/*.apk

@@ -1429,4 +1429,11 @@ export const EN: Record<string, string> = {
     "Tracking stopped — you can track again from the Activity screen",
   "Çözünücünün yeni kotasyonu onayladığın minimumun altında — takas güvenli şekilde durduruldu.":
     "The solver's new quote is below the minimum you approved — the swap was safely stopped.",
+  "Tanılama": "Diagnostics",
+  "Tanı günlüğü boş": "Diagnostics log is empty",
+  "Tanı günlüğünü kopyala": "Copy diagnostics log",
+  "Tanı günlüğü kopyalandı": "Diagnostics log copied",
+  "Bir dApp aç; sayfa durumu ve istek akıbeti burada listelenir.":
+    "Open a dApp; page state and request outcomes are listed here.",
+  "dApp isteği başarısız [{0}]: {1}": "dApp request failed [{0}]: {1}",
 };
