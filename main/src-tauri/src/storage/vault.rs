@@ -66,9 +66,7 @@ pub fn save(vault: &Vault) -> Result<(), String> {
     fs::create_dir_all(&dir).map_err(|e| format!("Kasa dizini oluşturulamadı: {e}"))?;
     let json = serde_json::to_vec_pretty(vault).map_err(|e| format!("Kasa serileştirilemedi: {e}"))?;
     let tmp = dir.join("vault.json.tmp");
-    keystore::private_file(&tmp)?;
-    fs::write(&tmp, &json).map_err(|e| format!("Kasa yazılamadı: {e}"))?;
-    keystore::private_file(&tmp)?;
+    keystore::write_private(&tmp, &json)?;
     fs::rename(&tmp, path()).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("Kasa kaydedilemedi: {e}")

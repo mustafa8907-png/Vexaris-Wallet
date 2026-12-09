@@ -31,8 +31,11 @@ pub fn sign_transaction(
     state: State<'_, AppState>,
     tx: UnsignedTx,
 ) -> Result<SignedTransaction, String> {
-    let guard = state.session.lock().map_err(|_| "Oturum kilidi alınamadı")?;
-    let session = guard.as_ref().ok_or("Cüzdan kilitli — önce parolanla aç.")?;
+    let guard = state.inner.lock().map_err(|_| "Oturum kilidi alınamadı")?;
+    let session = guard
+        .session
+        .as_ref()
+        .ok_or("Cüzdan kilitli — önce parolanla aç.")?;
 
     let seed = Zeroizing::new(mnemonic::seed_of(&session.mnemonic)?);
     let key = Zeroizing::new(keys::derive_evm_key(&seed[..])?);
@@ -46,7 +49,7 @@ pub fn sign_transaction(
     let max_fee = quantity(&tx.max_fee_per_gas_hex)?;
     let gas_limit = quantity(&tx.gas_limit_hex)?;
     let value = quantity(&tx.value_hex)?;
-    let data = bytes(&tx.data_hex)?;
+    let data = strict_bytes(&tx.data_hex)?;
     let to = if tx.to.trim().is_empty() {
         None
     } else {
@@ -92,7 +95,22 @@ fn bytes(value: &str) -> Result<Vec<u8>, String> {
     hex::decode(&padded).map_err(|_| format!("Heksadecimal okunamadı: {value}"))
 }
 
+fn strict_bytes(value: &str) -> Result<Vec<u8>, String> {
+    let hex = strip_prefix(value);
+    if hex.is_empty() {
+        return Ok(Vec::new());
+    }
+    if hex.len() % 2 == 1 {
+        return Err(format!("Heksadecimal uzunluğu tek sayıda olamaz: {value}"));
+    }
+    hex::decode(hex).map_err(|_| format!("Heksadecimal okunamadı: {value}"))
+}
+
 fn quantity(value: &str) -> Result<Vec<u8>, String> {
+    let trimmed = value.trim();
+    if !trimmed.is_empty() && !trimmed.starts_with("0x") && !trimmed.starts_with("0X") {
+        return Err(format!("Miktar 0x önekli onaltılık olmalı: {value}"));
+    }
     let decoded = bytes(value)?;
     Ok(rlp::trimmed(&decoded).to_vec())
 }
@@ -133,6 +151,26 @@ mod tests {
             address("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266").unwrap().len(),
             20
         );
+    }
+
+    #[test]
+    fn quantities_require_0x_prefix() {
+        assert!(quantity("42").is_err());
+        assert!(quantity(" 42 ").is_err());
+        assert!(quantity("0x2a").is_ok());
+        assert!(quantity("0X2a").is_ok());
+        assert!(quantity("0x").is_ok());
+        assert!(quantity("").is_ok());
+    }
+
+    #[test]
+    fn data_field_rejects_odd_length_hex() {
+        assert!(strict_bytes("0xabc").is_err());
+        assert!(strict_bytes("0Xabc").is_err());
+        assert_eq!(strict_bytes("0xab").unwrap(), vec![0xAB]);
+        assert_eq!(strict_bytes("0x").unwrap(), Vec::<u8>::new());
+        assert_eq!(strict_bytes("").unwrap(), Vec::<u8>::new());
+        assert!(strict_bytes("0xzz").is_err());
     }
 
     #[test]

@@ -12,6 +12,8 @@ const DOMAIN_FIELDS: [(&str, &str); 5] = [
     ("salt", "bytes32"),
 ];
 
+const MAX_TYPE_DEPTH: usize = 32;
+
 pub fn digest(typed: &Value) -> Result<[u8; 32], String> {
     let types = typed
         .get("types")
@@ -266,7 +268,7 @@ fn decimal_to_bytes(digits: &str) -> Result<Vec<u8>, String> {
 
 fn encode_type(name: &str, types: &Map<String, Value>) -> Result<String, String> {
     let mut dependencies = BTreeSet::new();
-    collect_dependencies(name, name, types, &mut dependencies)?;
+    collect_dependencies(name, name, types, &mut dependencies, 0)?;
     let mut out = segment(name, types)?;
     for dependency in dependencies {
         out.push_str(&segment(&dependency, types)?);
@@ -288,14 +290,18 @@ fn collect_dependencies(
     current: &str,
     types: &Map<String, Value>,
     found: &mut BTreeSet<String>,
+    depth: usize,
 ) -> Result<(), String> {
+    if depth > MAX_TYPE_DEPTH {
+        return Err("Yapı tipleri çok derin".into());
+    }
     for field in fields_of(current, types)? {
         let base = base_type(field_type(field)?);
         if base == root || found.contains(base) || !types.contains_key(base) {
             continue;
         }
         found.insert(base.to_string());
-        collect_dependencies(root, base, types, found)?;
+        collect_dependencies(root, base, types, found, depth + 1)?;
     }
     Ok(())
 }
@@ -356,7 +362,12 @@ fn text(value: &Value) -> Result<String, String> {
 }
 
 fn address_bytes(value: &Value) -> Result<[u8; 20], String> {
-    let raw = decode_hex(text(value)?.trim().trim_start_matches("0x"))?;
+    let raw_text = text(value)?.trim();
+    let hex_text = raw_text
+        .strip_prefix("0x")
+        .or_else(|| raw_text.strip_prefix("0X"))
+        .unwrap_or(raw_text);
+    let raw = decode_hex_strict(hex_text)?;
     let trimmed = trim(&raw);
     if trimmed.len() > 20 {
         return Err(format!("Adres 20 bayttan uzun: {} bayt", trimmed.len()));
@@ -370,9 +381,16 @@ fn data_bytes(value: &Value) -> Result<Vec<u8>, String> {
     let text = text(value)?;
     let text = text.trim();
     if let Some(hex_digits) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-        return decode_hex(hex_digits);
+        return decode_hex_strict(hex_digits);
     }
     Ok(text.as_bytes().to_vec())
+}
+
+fn decode_hex_strict(value: &str) -> Result<Vec<u8>, String> {
+    if value.len() % 2 == 1 {
+        return Err(format!("Heksadecimal uzunluğu tek sayıda olamaz: {value}"));
+    }
+    hex::decode(value).map_err(|_| format!("Heksadecimal okunamadı: {value}"))
 }
 
 fn decode_hex(value: &str) -> Result<Vec<u8>, String> {
@@ -584,5 +602,40 @@ mod tests {
         let types = types_of(r#"{ "Mail": [ { "name": "contents", "type": "string" } ] }"#);
         let error = hash_struct("Mail", &json("{}"), &types).unwrap_err();
         assert!(error.contains("contents"), "beklenen alan adı: {error}");
+    }
+
+    #[test]
+    fn deep_struct_chains_are_rejected_not_crashed() {
+        let mut types = Map::new();
+        for i in 0..200 {
+            let kind = if i == 199 {
+                "uint256".to_string()
+            } else {
+                format!("S{}", i + 1)
+            };
+            types.insert(
+                format!("S{i}"),
+                json!([{ "name": "value", "type": kind }]),
+            );
+        }
+        let error = encode_type("S0", &types).unwrap_err();
+        assert!(error.contains("çok derin"), "beklenen derinlik hatası: {error}");
+    }
+
+    #[test]
+    fn hex_values_reject_odd_length() {
+        let types = types_of(
+            r#"{ "X": [ { "name": "b", "type": "bytes" }, { "name": "a", "type": "address" } ] }"#,
+        );
+        assert!(encode_field("bytes", &json("\"0xabc\""), &types).is_err());
+        assert!(encode_field("address", &json("\"0xabc\""), &types).is_err());
+        assert_eq!(
+            encode_field("bytes", &json("\"0xab\""), &types).unwrap(),
+            keccak(&[0xAB])
+        );
+        assert_eq!(
+            encode_field("address", &json("\"0x01\""), &types).unwrap(),
+            pad_left(&[0x01])
+        );
     }
 }

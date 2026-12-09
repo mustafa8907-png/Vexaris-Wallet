@@ -1,5 +1,6 @@
 
 use std::fs;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -9,12 +10,36 @@ use crate::storage::keystore;
 const FREE_ATTEMPTS: u32 = 5;
 const BASE_DELAY_SECS: u64 = 30;
 const MAX_DELAY_SECS: u64 = 8 * 60 * 60;
+const JUMP_TOLERANCE_SECS: u64 = 2 * MAX_DELAY_SECS;
+const TMP_FILE: &str = "security.json.tmp";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Counter {
     pub failures: u32,
     pub blocked_until: u64,
     pub updated_at: u64,
+    #[serde(default)]
+    pub last_seen: u64,
+}
+
+static STATE_LOCK: Mutex<()> = Mutex::new(());
+static MEMORY: Mutex<Option<Counter>> = Mutex::new(None);
+
+fn state_lock() -> MutexGuard<'static, ()> {
+    STATE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn remember(counter: &Counter) {
+    if let Ok(mut memory) = MEMORY.lock() {
+        *memory = Some(counter.clone());
+    }
+}
+
+fn remembered() -> Option<Counter> {
+    let memory = MEMORY.lock().ok()?;
+    memory.clone()
 }
 
 pub fn path() -> std::path::PathBuf {
@@ -39,10 +64,16 @@ fn delay_for(failures: u32) -> u64 {
 }
 
 fn load() -> Counter {
-    fs::read(path())
-        .ok()
-        .and_then(|raw| serde_json::from_slice(&raw).ok())
-        .unwrap_or_default()
+    match fs::read(path()) {
+        Ok(raw) => match serde_json::from_slice::<Counter>(&raw) {
+            Ok(counter) => {
+                remember(&counter);
+                counter
+            }
+            Err(_) => remembered().unwrap_or_default(),
+        },
+        Err(_) => Counter::default(),
+    }
 }
 
 fn save(counter: &Counter) {
@@ -50,10 +81,22 @@ fn save(counter: &Counter) {
     if let Some(dir) = path.parent() {
         let _ = fs::create_dir_all(dir);
     }
-    if let Ok(json) = serde_json::to_vec_pretty(counter) {
-        let _ = fs::write(&path, json);
-        let _ = keystore::private_file(&path);
+    let json = match serde_json::to_vec_pretty(counter) {
+        Ok(json) => json,
+        Err(_) => return,
+    };
+    remember(counter);
+    let tmp = path.with_file_name(TMP_FILE);
+    let _ = fs::remove_file(&tmp);
+    if keystore::write_private(&tmp, &json).is_err() {
+        let _ = fs::remove_file(&tmp);
+        return;
     }
+    if fs::rename(&tmp, &path).is_err() {
+        let _ = fs::remove_file(&tmp);
+        return;
+    }
+    let _ = keystore::private_file(&path);
 }
 
 fn remaining_block(counter: &Counter, wall_now: u64) -> u64 {
@@ -62,27 +105,51 @@ fn remaining_block(counter: &Counter, wall_now: u64) -> u64 {
 }
 
 pub fn check() -> Result<(), String> {
-    let remaining = remaining_block(&load(), now_secs());
+    let _guard = state_lock();
+    let mut counter = load();
+    let wall_now = now_secs();
+    let reference = counter.last_seen.max(counter.updated_at);
+    let mut remaining = remaining_block(&counter, wall_now.max(counter.last_seen));
+    if wall_now > reference.saturating_add(JUMP_TOLERANCE_SECS) {
+        let carried = counter.blocked_until.saturating_sub(reference);
+        if carried > 0 {
+            counter.blocked_until = wall_now.saturating_add(carried);
+            remaining = remaining_block(&counter, wall_now);
+        }
+    }
+    counter.last_seen = wall_now.max(counter.last_seen);
+    save(&counter);
     if remaining > 0 {
-        return Err(format!("Çok fazla hatalı deneme. {remaining} sn sonra tekrar dene."));
+        return Err(format!(
+            "Çok fazla hatalı deneme. {remaining} sn sonra tekrar dene."
+        ));
     }
     Ok(())
 }
 
 pub fn record_failure() {
+    let _guard = state_lock();
     let mut counter = load();
-    let now = now_secs().max(counter.updated_at);
-    counter.failures += 1;
-    counter.blocked_until = now + delay_for(counter.failures);
+    let now = now_secs()
+        .max(counter.last_seen)
+        .max(counter.updated_at);
+    counter.failures = counter.failures.saturating_add(1);
+    counter.blocked_until = now.saturating_add(delay_for(counter.failures));
     counter.updated_at = now;
+    counter.last_seen = now;
     save(&counter);
 }
 
 pub fn record_success() {
+    let _guard = state_lock();
     let mut counter = load();
+    let now = now_secs()
+        .max(counter.last_seen)
+        .max(counter.updated_at);
     counter.failures = 0;
     counter.blocked_until = 0;
-    counter.updated_at = now_secs().max(counter.updated_at);
+    counter.updated_at = now;
+    counter.last_seen = counter.last_seen.max(now);
     save(&counter);
 }
 
@@ -134,6 +201,7 @@ mod tests {
             failures: FREE_ATTEMPTS + 1,
             blocked_until: base + 60,
             updated_at: base,
+            last_seen: base,
         };
 
         assert_eq!(remaining_block(&blocked, base + 10), 50);
@@ -152,6 +220,22 @@ mod tests {
         let counter = load();
         assert!(counter.blocked_until > counter.updated_at, "bloke süresi yazılmalı");
         assert!(check().is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn forward_clock_jump_keeps_the_block_active() {
+        let _guard = crate::storage::env_guard();
+        let dir = isolated();
+        let base = now_secs().saturating_sub(JUMP_TOLERANCE_SECS + 90 * 86_400);
+        save(&Counter {
+            failures: FREE_ATTEMPTS + 1,
+            blocked_until: base + 60,
+            updated_at: base,
+            last_seen: base,
+        });
+        let err = check().expect_err("büyük ileri saat sıçraması blokeyi kıramamalı");
+        assert!(err.contains("sn"), "mesaj süre içermeli: {err}");
         let _ = fs::remove_dir_all(dir);
     }
 }

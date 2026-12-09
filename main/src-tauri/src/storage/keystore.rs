@@ -96,13 +96,36 @@ pub fn save(keystore: &Keystore) -> Result<(), String> {
         .map_err(|e| format!("Keystore serileştirilemedi: {e}"))?;
 
     let tmp = dir.join("keystore.json.tmp");
-    private_file(&tmp)?;
-    fs::write(&tmp, &json).map_err(|e| format!("Keystore yazılamadı: {e}"))?;
-    private_file(&tmp)?;
+    write_private(&tmp, &json)?;
     fs::rename(&tmp, path()).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("Keystore kaydedilemedi: {e}")
     })
+}
+
+pub(crate) fn write_private(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let _ = fs::remove_file(path);
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .map_err(|e| format!("Geçici dosya oluşturulamadı: {e}"))?;
+        file.write_all(bytes)
+            .map_err(|e| format!("Geçici dosya yazılamadı: {e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("Geçici dosya kaydedilemedi: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        fs::write(path, bytes).map_err(|e| format!("Geçici dosya yazılamadı: {e}"))
+    }
 }
 
 pub(crate) fn private_file(path: &PathBuf) -> Result<(), String> {

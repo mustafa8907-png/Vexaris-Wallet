@@ -132,14 +132,20 @@ pub async fn unlock_wallet(
     wallet_id: Option<String>,
     password: String,
 ) -> Result<bool, String> {
+    let generation = current_generation(&app);
     blocking(move || {
         let state = app.state::<AppState>();
-        unlock_impl(&state, wallet_id.as_deref(), &password)
+        unlock_impl(&state, wallet_id.as_deref(), &password, generation)
     })
     .await
 }
 
-fn unlock_impl(state: &AppState, wallet_id: Option<&str>, password: &str) -> Result<bool, String> {
+fn unlock_impl(
+    state: &AppState,
+    wallet_id: Option<&str>,
+    password: &str,
+    generation: u64,
+) -> Result<bool, String> {
     if password.is_empty() {
         return Ok(false);
     }
@@ -186,7 +192,7 @@ fn unlock_impl(state: &AppState, wallet_id: Option<&str>, password: &str) -> Res
         throttle::record_success();
         store.active_id = Some(id);
         vault::save(&store)?;
-        set_session(state, info, phrase.as_str(), dek)?;
+        apply_session(state, generation, info, phrase.as_str(), dek)?;
         return Ok(true);
     }
 
@@ -242,8 +248,9 @@ fn unlock_impl(state: &AppState, wallet_id: Option<&str>, password: &str) -> Res
     }
 
     throttle::record_success();
-    set_session(
+    apply_session(
         state,
+        generation,
         WalletInfo::from(&ks),
         phrase.as_str(),
         dek,
@@ -253,19 +260,20 @@ fn unlock_impl(state: &AppState, wallet_id: Option<&str>, password: &str) -> Res
 
 #[tauri::command]
 pub fn lock_wallet(state: State<'_, AppState>) -> Result<(), String> {
-    let mut session = state.session.lock().map_err(|_| "Oturum kilidi alınamadı")?;
-    *session = None;
-    let mut dek = state.dek.lock().map_err(|_| "Kasa kilidi alınamadı")?;
-    *dek = None;
+    let mut guard = state.inner.lock().map_err(|_| "Oturum kilidi alınamadı")?;
+    guard.session = None;
+    guard.dek = None;
+    guard.generation = guard.generation.wrapping_add(1);
     Ok(())
 }
 
 #[tauri::command]
 pub fn wallet_status(state: State<'_, AppState>) -> Result<WalletStatus, String> {
     let unlocked_wallet = state
-        .session
+        .inner
         .lock()
         .map_err(|_| "Oturum kilidi alınamadı")?
+        .session
         .as_ref()
         .map(|s| s.wallet.clone());
     let unlocked = unlocked_wallet.is_some();
@@ -340,10 +348,10 @@ pub fn rename_wallet(
         let id = wallet_id
             .or_else(|| {
                 state
-                    .session
+                    .inner
                     .lock()
                     .ok()
-                    .and_then(|guard| guard.as_ref().map(|s| s.wallet.id.clone()))
+                    .and_then(|guard| guard.session.as_ref().map(|s| s.wallet.id.clone()))
             })
             .or_else(|| store.active_id.clone())
             .or_else(|| store.wallets.first().map(|item| item.id.clone()))
@@ -359,9 +367,10 @@ pub fn rename_wallet(
         };
         vault::save(&store)?;
         if let Some(session) = state
-            .session
+            .inner
             .lock()
             .map_err(|_| "Oturum kilidi alınamadı")?
+            .session
             .as_mut()
         {
             if session.wallet.id == info.id {
@@ -376,9 +385,10 @@ pub fn rename_wallet(
     keystore::save(&ks)?;
     let info = WalletInfo::from(&ks);
     if let Some(session) = state
-        .session
+        .inner
         .lock()
         .map_err(|_| "Oturum kilidi alınamadı")?
+        .session
         .as_mut()
     {
         session.wallet.name = info.name.clone();
@@ -464,16 +474,17 @@ pub async fn delete_wallet(
         vault::save(&store)?;
         throttle::record_success();
         let active = state
-            .session
+            .inner
             .lock()
             .map_err(|_| "Oturum kilidi alınamadı")?
+            .session
             .as_ref()
             .map(|session| session.wallet.id.clone());
         if active.as_deref() == Some(wallet_id.as_str()) {
-            let mut session = state.session.lock().map_err(|_| "Oturum kilidi alınamadı")?;
-            *session = None;
-            let mut dek = state.dek.lock().map_err(|_| "Kasa kilidi alınamadı")?;
-            *dek = None;
+            let mut guard = state.inner.lock().map_err(|_| "Oturum kilidi alınamadı")?;
+            guard.session = None;
+            guard.dek = None;
+            guard.generation = guard.generation.wrapping_add(1);
         }
         Ok(())
     })
@@ -529,10 +540,10 @@ pub async fn reset_wallet(app: AppHandle, password: String) -> Result<(), String
 
         let _ = std::fs::remove_file(throttle::path());
         let _ = std::fs::remove_file(keystore::path().with_file_name("keystore.v2.bak"));
-        let mut session = state.session.lock().map_err(|_| "Oturum kilidi alınamadı")?;
-        *session = None;
-        let mut dek = state.dek.lock().map_err(|_| "Kasa kilidi alınamadı")?;
-        *dek = None;
+        let mut guard = state.inner.lock().map_err(|_| "Oturum kilidi alınamadı")?;
+        guard.session = None;
+        guard.dek = None;
+        guard.generation = guard.generation.wrapping_add(1);
         Ok(())
     })
     .await
@@ -558,11 +569,20 @@ fn verify_strong(store: &Vault, secret: &str) -> Result<Zeroizing<[u8; 32]>, Str
 
 fn active_dek(state: &AppState) -> Result<Zeroizing<[u8; 32]>, String> {
     state
-        .dek
+        .inner
         .lock()
         .map_err(|_| "Kasa kilidi alınamadı")?
+        .dek
         .clone()
         .ok_or_else(|| "Cüzdan kilitli — önce parolanla aç.".to_string())
+}
+
+fn current_generation(app: &AppHandle) -> u64 {
+    app.state::<AppState>()
+        .inner
+        .lock()
+        .map(|guard| guard.generation)
+        .unwrap_or(0)
 }
 
 fn set_session(
@@ -571,13 +591,32 @@ fn set_session(
     phrase: &str,
     dek: Zeroizing<[u8; 32]>,
 ) -> Result<(), String> {
-    let mut session = state.session.lock().map_err(|_| "Oturum kilidi alınamadı")?;
-    *session = Some(Session {
+    let mut guard = state.inner.lock().map_err(|_| "Oturum kilidi alınamadı")?;
+    guard.session = Some(Session {
         wallet,
         mnemonic: Zeroizing::new(phrase.to_string()),
     });
-    let mut current = state.dek.lock().map_err(|_| "Kasa kilidi alınamadı")?;
-    *current = Some(dek);
+    guard.dek = Some(dek);
+    Ok(())
+}
+
+fn apply_session(
+    state: &AppState,
+    generation: u64,
+    wallet: WalletInfo,
+    phrase: &str,
+    dek: Zeroizing<[u8; 32]>,
+) -> Result<(), String> {
+    let mut guard = state.inner.lock().map_err(|_| "Oturum kilidi alınamadı")?;
+    if guard.generation != generation {
+        drop(dek);
+        return Err("Cüzdan bu arada kilitlendi, tekrar deneyin.".into());
+    }
+    guard.session = Some(Session {
+        wallet,
+        mnemonic: Zeroizing::new(phrase.to_string()),
+    });
+    guard.dek = Some(dek);
     Ok(())
 }
 

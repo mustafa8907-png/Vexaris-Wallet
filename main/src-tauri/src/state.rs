@@ -11,7 +11,13 @@ pub struct Session {
 }
 
 #[derive(Default)]
+pub struct WalletState {
+    pub session: Option<Session>,
+    pub dek: Option<Zeroizing<[u8; 32]>>,
+    pub generation: u64,
+}
+
+#[derive(Default)]
 pub struct AppState {
-    pub session: Mutex<Option<Session>>,
-    pub dek: Mutex<Option<Zeroizing<[u8; 32]>>>,
+    pub inner: Mutex<WalletState>,
 }

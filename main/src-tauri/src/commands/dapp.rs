@@ -38,10 +38,11 @@ fn with_wallet_key<T>(
     sign: impl FnOnce(&[u8; 32]) -> Result<T, String>,
 ) -> Result<T, String> {
     let guard = state
-        .session
+        .inner
         .lock()
         .map_err(|_| "Oturum kilidi alınamadı")?;
     let session = guard
+        .session
         .as_ref()
         .ok_or("Cüzdan kilitli — önce parolanla aç.")?;
 
@@ -69,15 +70,13 @@ fn message_bytes(value: &str) -> Result<Vec<u8>, String> {
     if digits.is_empty() {
         return Ok(Vec::new());
     }
-    let even = if digits.len() % 2 == 1 {
-        format!("0{digits}")
-    } else {
-        digits.to_string()
-    };
-    if !even.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Ok(trimmed.as_bytes().to_vec());
     }
-    hex::decode(&even).map_err(|_| format!("Heksadecimal okunamadı: {value}"))
+    if digits.len() % 2 == 1 {
+        return Err(format!("Heksadecimal uzunluğu tek sayıda olamaz: {value}"));
+    }
+    hex::decode(digits).map_err(|_| format!("Heksadecimal okunamadı: {value}"))
 }
 
 #[cfg(test)]
@@ -89,7 +88,14 @@ mod tests {
         assert_eq!(message_bytes("0x48656c6c6f").unwrap(), b"Hello");
         assert_eq!(message_bytes("0X48656C6C6F").unwrap(), b"Hello");
         assert_eq!(message_bytes("0x").unwrap(), Vec::<u8>::new());
-        assert_eq!(message_bytes("0xf").unwrap(), vec![0x0F]);
+    }
+
+    #[test]
+    fn odd_length_hex_messages_are_rejected() {
+        assert!(message_bytes("0xf").is_err());
+        assert!(message_bytes("0Xabc").is_err());
+        assert!(message_bytes(" 0x123 ").is_err());
+        assert_eq!(message_bytes("0xab").unwrap(), vec![0xAB]);
     }
 
     #[test]
