@@ -7,6 +7,8 @@ internal object ProviderScript {
 
   private const val PROVIDER = """
 (function () {
+  if (window.top !== window.self) return;
+
   var init = window.__vexInit || {};
   var nextId = 1;
   var frameToken = Math.random().toString(36).slice(2);
