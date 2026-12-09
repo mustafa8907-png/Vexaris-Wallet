@@ -572,12 +572,27 @@ export function OtpInput({
   onChange: (v: string[]) => void;
 }) {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
-  const set = (i: number, v: string) => {
+
+  const commit = (start: number, raw: string) => {
+    const digitsOnly = raw.replace(/\D/g, "");
     const next = [...value];
-    next[i] = v.slice(-1);
+    if (!digitsOnly) {
+      next[start] = "";
+      onChange(next);
+      return;
+    }
+    let cursor = start;
+    for (const digit of digitsOnly) {
+      if (cursor >= length) break;
+      next[cursor] = digit;
+      cursor += 1;
+    }
     onChange(next);
-    if (v && i < length - 1) refs.current[i + 1]?.focus();
+    const target = Math.min(cursor, length - 1);
+    refs.current[target]?.focus();
+    refs.current[target]?.select?.();
   };
+
   return (
     <div
       className="mx-auto grid w-full max-w-[330px] gap-2"
@@ -590,12 +605,26 @@ export function OtpInput({
             refs.current[i] = el;
           }}
           value={value[i] ?? ""}
-          onChange={(e) => set(i, e.target.value.replace(/\D/g, ""))}
+          onChange={(e) => commit(i, e.target.value)}
+          onPaste={(e) => {
+            const pasted = e.clipboardData.getData("text");
+            if (!pasted) return;
+            e.preventDefault();
+            commit(0, pasted);
+          }}
           onKeyDown={(e) => {
-            if (e.key === "Backspace" && !value[i] && i > 0) refs.current[i - 1]?.focus();
+            if (e.key === "Backspace" && !value[i] && i > 0) {
+              refs.current[i - 1]?.focus();
+            } else if (e.key === "ArrowLeft" && i > 0) {
+              e.preventDefault();
+              refs.current[i - 1]?.focus();
+            } else if (e.key === "ArrowRight" && i < length - 1) {
+              e.preventDefault();
+              refs.current[i + 1]?.focus();
+            }
           }}
           inputMode="numeric"
-          maxLength={1}
+          autoComplete="one-time-code"
           aria-label={`Doğrulama hanesi ${i + 1}`}
           className={cn(
             fieldBase,
