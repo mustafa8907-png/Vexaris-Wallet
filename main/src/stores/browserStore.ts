@@ -85,6 +85,7 @@ interface BrowserState {
   bookmarks: Bookmark[];
   history: HistoryEntry[];
   connectPrompt: ConnectPrompt | null;
+  connectQueue: ConnectPrompt[];
   flagged: Record<string, boolean>;
   viewport: Viewport;
   present: boolean;
@@ -263,11 +264,11 @@ export const useBrowserStore = create<BrowserState>()(
         }
       };
 
-      const respond = (tabId: string, requestId: number, method: string, result: unknown) =>
-        nativeBrowser.respond({ id: tabId, requestId, method, result }).catch(() => undefined);
+      const respond = (tabId: string, requestId: number, method: string, result: unknown, token?: string) =>
+        nativeBrowser.respond({ id: tabId, requestId, method, result, token }).catch(() => undefined);
 
-      const fail = (tabId: string, requestId: number, code: number, message: string) =>
-        nativeBrowser.respond({ id: tabId, requestId, error: { code, message } }).catch(() => undefined);
+      const fail = (tabId: string, requestId: number, code: number, message: string, token?: string) =>
+        nativeBrowser.respond({ id: tabId, requestId, error: { code, message }, token }).catch(() => undefined);
 
       const onState = (state: NativeTabState) => {
         const tab = get().tabs.find((item) => item.id === state.id);
@@ -304,6 +305,7 @@ export const useBrowserStore = create<BrowserState>()(
         params: unknown[];
         origin: string;
         url: string;
+        token?: string;
       }) => {
         const tab = get().tabs.find((item) => item.id === event.id);
         if (!tab) {
@@ -312,6 +314,7 @@ export const useBrowserStore = create<BrowserState>()(
               id: event.id,
               requestId: event.requestId,
               error: { code: 4900, message: $t("Tarayıcı sekmesi bulunamadı — isteği tekrar dene.") },
+              token: event.token,
             })
             .catch(() => undefined);
           return;
@@ -320,7 +323,7 @@ export const useBrowserStore = create<BrowserState>()(
         const watchdog = window.setTimeout(() => {
           if (settled) return;
           settled = true;
-          void fail(event.id, event.requestId, -32603, $t("İstek zaman aşımına uğradı."));
+          void fail(event.id, event.requestId, -32603, $t("İstek zaman aşımına uğradı."), event.token);
         }, 25_000);
         const settle = () => {
           if (settled) return false;
@@ -330,11 +333,11 @@ export const useBrowserStore = create<BrowserState>()(
         };
         const origin = originOf(event.origin) || originOf(event.url) || originOf(tab.url);
         if (!origin) {
-          if (settle()) void fail(event.id, event.requestId, 4900, $t("Bu sayfada cüzdan kullanılamaz."));
+          if (settle()) void fail(event.id, event.requestId, 4900, $t("Bu sayfada cüzdan kullanılamaz."), event.token);
           return;
         }
         if (get().flagged[origin]) {
-          if (settle()) void fail(event.id, event.requestId, 4001, $t("Bu site oltalama listesinde — istek reddedildi."));
+          if (settle()) void fail(event.id, event.requestId, 4001, $t("Bu site oltalama listesinde — istek reddedildi."), event.token);
           return;
         }
 
@@ -350,26 +353,30 @@ export const useBrowserStore = create<BrowserState>()(
           connected: Boolean(connection && address && connection.address === address),
           origin,
           respond: (result) => {
-            if (settle()) void respond(event.id, event.requestId, event.method, result);
+            if (settle()) void respond(event.id, event.requestId, event.method, result, event.token);
           },
           fail: (code, message) => {
-            if (settle()) void fail(event.id, event.requestId, code, message);
+            if (settle()) void fail(event.id, event.requestId, code, message, event.token);
           },
           revoke: () => void get().disconnect(origin),
           askConnection: (kind) => {
             window.clearTimeout(watchdog);
-            set({
-              connectPrompt: {
-                tabId: event.id,
-                requestId: event.requestId,
-                kind,
-                origin,
-                name,
-                favicon: tab.favicon,
-                chainKey: tab.chainKey,
-                phishing: Boolean(get().flagged[origin]),
-              },
-            });
+            const entry: ConnectPrompt = {
+              tabId: event.id,
+              requestId: event.requestId,
+              kind,
+              origin,
+              name,
+              favicon: tab.favicon,
+              chainKey: tab.chainKey,
+              phishing: Boolean(get().flagged[origin]),
+            };
+            const current = get().connectPrompt;
+            if (current) {
+              set({ connectQueue: [...get().connectQueue, entry] });
+              return;
+            }
+            set({ connectPrompt: entry });
           },
           switchChain: (target) => {
             const known = findChainByNumber(target);
@@ -393,7 +400,7 @@ export const useBrowserStore = create<BrowserState>()(
               method,
               params,
               address,
-              source: { kind: "browser", tabId: tab.id, requestId: event.requestId },
+              source: { kind: "browser", tabId: tab.id, requestId: event.requestId, token: event.token },
             };
             useWalletConnectStore.getState().enqueueBrowserRequest(request);
           },
@@ -471,6 +478,7 @@ export const useBrowserStore = create<BrowserState>()(
         bookmarks: [],
         history: [],
         connectPrompt: null,
+        connectQueue: [],
         flagged: {},
         viewport: { x: 0, y: 0, width: 0, height: 0 },
         present: false,
@@ -704,18 +712,21 @@ export const useBrowserStore = create<BrowserState>()(
             toast($t("Bu site oltalama listesinde — bağlanma"), "error");
             return;
           }
-          set({
-            connectPrompt: {
-              tabId: tab.id,
-              requestId: 0,
-              kind: "accounts",
-              origin,
-              name: tab.title.trim() || hostOf(origin),
-              favicon: tab.favicon,
-              chainKey: tab.chainKey,
-              phishing: false,
-            },
-          });
+          const entry: ConnectPrompt = {
+            tabId: tab.id,
+            requestId: 0,
+            kind: "accounts",
+            origin,
+            name: tab.title.trim() || hostOf(origin),
+            favicon: tab.favicon,
+            chainKey: tab.chainKey,
+            phishing: false,
+          };
+          if (get().connectPrompt) {
+            set({ connectQueue: [...get().connectQueue, entry] });
+            return;
+          }
+          set({ connectPrompt: entry });
         },
 
         snapshotActive: async () => {
@@ -759,20 +770,48 @@ export const useBrowserStore = create<BrowserState>()(
                   },
                 ]
               : [address];
+          const queued = get().connectQueue;
+          const sameOrigin = queued.filter((entry) => entry.origin === prompt.origin);
+          const rest = queued.filter((entry) => entry.origin !== prompt.origin);
+          set({ connectQueue: rest, connectPrompt: rest[0] ?? null });
           await respond(
             prompt.tabId,
             prompt.requestId,
             prompt.kind === "permissions" ? "wallet_requestPermissions" : "eth_requestAccounts",
             result,
           );
+          for (const entry of sameOrigin) {
+            await respond(
+              entry.tabId,
+              entry.requestId,
+              entry.kind === "permissions" ? "wallet_requestPermissions" : "eth_requestAccounts",
+              entry.kind === "permissions"
+                ? [
+                    {
+                      id: `vex-${entry.origin}`,
+                      parentCapability: "eth_accounts",
+                      invoker: entry.origin,
+                      date: Date.now(),
+                      caveats: [{ type: "restrictReturnedAccounts", value: [address] }],
+                    },
+                  ]
+                : [address],
+            );
+          }
           toast($t("{0} bağlandı", [connection.name]), "success");
         },
 
         rejectConnect: async () => {
           const prompt = get().connectPrompt;
           if (!prompt) return;
-          set({ connectPrompt: null });
+          const queued = get().connectQueue;
+          const sameOrigin = queued.filter((entry) => entry.origin === prompt.origin);
+          const rest = queued.filter((entry) => entry.origin !== prompt.origin);
+          set({ connectQueue: rest, connectPrompt: rest[0] ?? null });
           await fail(prompt.tabId, prompt.requestId, 4001, $t("Bağlantı reddedildi"));
+          for (const entry of sameOrigin) {
+            await fail(entry.tabId, entry.requestId, 4001, $t("Bağlantı reddedildi"));
+          }
         },
 
         disconnect: async (origin) => {

@@ -22,6 +22,7 @@ export interface NativeProviderRequest {
   params: unknown[];
   origin: string;
   url: string;
+  token?: string;
 }
 
 export interface NativePairUri {
@@ -96,6 +97,7 @@ export const nativeBrowser = {
     method?: string;
     result?: unknown;
     error?: { code: number; message: string };
+    token?: string;
   }) => call<void>("respond", args),
 
   setProvider: (id: string, state: ProviderState) => call<void>("set_provider", { id, ...state }),

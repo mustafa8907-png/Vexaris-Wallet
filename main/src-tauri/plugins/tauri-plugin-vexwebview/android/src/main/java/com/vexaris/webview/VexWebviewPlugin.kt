@@ -16,6 +16,7 @@ import android.webkit.WebViewDatabase
 import android.widget.FrameLayout
 import androidx.activity.result.ActivityResult
 import androidx.appcompat.app.AppCompatActivity
+import androidx.webkit.JavaScriptReplyProxy
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -74,6 +75,7 @@ internal class RespondArgs {
   var method: String? = null
   var result: Any? = null
   var error: Map<String, Any?>? = null
+  var token: String? = null
 }
 
 @InvokeArg
@@ -321,6 +323,7 @@ class VexWebviewPlugin(internal val activity: Activity) : Plugin(activity) {
       val payload = JSObject().apply {
         put("id", args.requestId)
         args.method?.let { put("method", it) }
+        if (!args.token.isNullOrEmpty()) put("token", args.token)
         val failure = args.error
         if (failure != null) {
           put("error", JSObject().apply { failure.forEach { (key, value) -> put(key, value) } })
@@ -406,10 +409,12 @@ class VexWebviewPlugin(internal val activity: Activity) : Plugin(activity) {
   }
 
 
-  internal fun onProviderMessage(tab: DappTab, body: String, origin: String) {
+  internal fun onProviderMessage(tab: DappTab, body: String, origin: String, isMainFrame: Boolean, reply: JavaScriptReplyProxy?) {
     val message = try { JSObject(body) } catch (e: Exception) { return }
     val method = message.optString("method", "")
     if (method.isEmpty()) return
+    val token = message.optString("token", "")
+    if (token.isNotEmpty() && reply != null) tab.registerFrame(token, reply, isMainFrame)
     dispatch("providerRequest", JSObject().apply {
       put("id", tab.id)
       put("requestId", message.optLong("id", 0))
@@ -417,6 +422,7 @@ class VexWebviewPlugin(internal val activity: Activity) : Plugin(activity) {
       put("params", message.optJSONArray("params") ?: JSONArray())
       put("origin", origin)
       put("url", tab.url)
+      if (token.isNotEmpty()) put("token", token)
     })
   }
 

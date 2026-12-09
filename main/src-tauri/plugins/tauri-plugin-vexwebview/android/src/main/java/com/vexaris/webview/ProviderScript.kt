@@ -7,15 +7,23 @@ internal object ProviderScript {
 
   private const val PROVIDER = """
 (function () {
-  if (window.top !== window.self) return;
-
   var init = window.__vexInit || {};
   var nextId = 1;
+  var frameToken = Math.random().toString(36).slice(2);
   var pending = Object.create(null);
   var handlers = Object.create(null);
   var chainId = typeof init.chainId === 'string' ? init.chainId : null;
   var accounts = Array.isArray(init.accounts) ? init.accounts.slice() : [];
   var connected = init.connected === true && accounts.length > 0;
+
+  var bridgeObj = window.vexBridge || window.VexBridge;
+  if (bridgeObj && typeof bridgeObj.postMessage === 'function') {
+    try {
+      bridgeObj.onmessage = function (ev) {
+        try { window.__vexReply(ev.data); } catch (e) { }
+      };
+    } catch (e) { }
+  }
 
   function emit(name, payload) {
     var list = handlers[name];
@@ -50,7 +58,8 @@ internal object ProviderScript {
         bridge.postMessage(JSON.stringify({
           id: id,
           method: method,
-          params: params === undefined || params === null ? [] : params
+          params: params === undefined || params === null ? [] : params,
+          token: frameToken
         }));
       } catch (e) {
         delete pending[id];
@@ -63,6 +72,7 @@ internal object ProviderScript {
     var msg;
     try { msg = JSON.parse(json); } catch (e) { return; }
     if (!msg) return;
+    if (msg.token && msg.token !== frameToken) return;
 
     if (msg.type === 'event') {
       if (msg.name === 'chainChanged') {

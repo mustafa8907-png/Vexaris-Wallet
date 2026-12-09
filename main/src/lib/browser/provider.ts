@@ -107,13 +107,11 @@ export async function routeProviderRequest(
       return ctx.respond(ctx.connected && ctx.address ? [ctx.address] : []);
 
     case "eth_requestAccounts":
-      if (!ctx.address) return ctx.fail(4100, $t("Cüzdan kilitli — önce parolanla aç."));
-      if (ctx.connected) return ctx.respond([ctx.address]);
+      if (ctx.connected && ctx.address) return ctx.respond([ctx.address]);
       return ctx.askConnection("accounts");
 
     case "wallet_requestPermissions":
-      if (!ctx.address) return ctx.fail(4100, $t("Cüzdan kilitli — önce parolanla aç."));
-      if (ctx.connected) return ctx.respond(permissions(ctx.address, ctx.origin));
+      if (ctx.connected && ctx.address) return ctx.respond(permissions(ctx.address, ctx.origin));
       return ctx.askConnection("permissions");
 
     case "wallet_getPermissions":

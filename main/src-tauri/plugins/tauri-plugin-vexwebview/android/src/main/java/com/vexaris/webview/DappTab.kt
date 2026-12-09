@@ -20,6 +20,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -51,6 +52,14 @@ internal class DappTab(
   private var scriptHandler: ScriptHandler? = null
   private var trackedOrigin: String = ""
   private var lastSentProgress = -1
+  private val frameReplies = LinkedHashMap<String, JavaScriptReplyProxy>()
+  private var mainFrameToken: String? = null
+
+  fun registerFrame(token: String, reply: JavaScriptReplyProxy, isMainFrame: Boolean) {
+    frameReplies[token] = reply
+    if (frameReplies.size > 64) frameReplies.remove(frameReplies.keys.first())
+    if (isMainFrame) mainFrameToken = token
+  }
 
   private val messageListener = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
   private val documentStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
@@ -87,9 +96,9 @@ internal class DappTab(
     CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
 
     if (messageListener) {
-      WebViewCompat.addWebMessageListener(view, "vexBridge", setOf("*")) { _, message, origin, isMainFrame, _ ->
+      WebViewCompat.addWebMessageListener(view, "vexBridge", setOf("*")) { _, message, origin, isMainFrame, replyProxy ->
         val body = try { message.data } catch (e: IllegalStateException) { null }
-        if (body != null && isMainFrame) host.onProviderMessage(this, body, originUrl(origin))
+        if (body != null) host.onProviderMessage(this, body, originUrl(origin), isMainFrame, replyProxy)
       }
     } else {
       view.addJavascriptInterface(Bridge(), "VexBridge")
@@ -147,7 +156,16 @@ internal class DappTab(
     deliver(payload)
   }
 
-  fun reply(payload: JSObject) = deliver(payload)
+  fun reply(payload: JSObject) {
+    val token = payload.optString("token", "")
+    val target = if (token.isNotEmpty() && token != mainFrameToken) frameReplies[token] else null
+    if (target == null) {
+      deliver(payload)
+      return
+    }
+    val json = JSONObject.quote(payload.toString())
+    try { target.postMessage(json) } catch (e: Exception) { }
+  }
 
   private fun deliver(payload: JSObject) {
     val json = JSONObject.quote(payload.toString())
@@ -270,7 +288,7 @@ internal class DappTab(
     @android.webkit.JavascriptInterface
     fun postMessage(message: String?) {
       if (message == null) return
-      host.onProviderMessage(this@DappTab, message, trackedOrigin)
+      host.onProviderMessage(this@DappTab, message, trackedOrigin, true, null)
     }
   }
 
@@ -286,6 +304,8 @@ internal class DappTab(
     override fun onPageStarted(view: WebView, pageUrl: String?, icon: Bitmap?) {
       url = pageUrl ?: url
       trackedOrigin = originOf(url)
+      frameReplies.clear()
+      mainFrameToken = null
       loading = true
       error = null
       progress = 0

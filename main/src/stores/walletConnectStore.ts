@@ -65,6 +65,7 @@ export interface BrowserSource {
   kind: "browser";
   tabId: string;
   requestId: number;
+  token?: string;
 }
 
 interface WalletConnectState {
@@ -152,7 +153,7 @@ export const useWalletConnectStore = create<WalletConnectState>()((set, get) => 
 
   const answer = async (request: WcRequest, response: { result?: unknown; error?: { code: number; message: string } }) => {
     if (request.source?.kind === "browser") {
-      const { tabId, requestId } = request.source;
+      const { tabId, requestId, token } = request.source;
       await nativeBrowser
         .respond({
           id: tabId,
@@ -160,6 +161,7 @@ export const useWalletConnectStore = create<WalletConnectState>()((set, get) => 
           method: request.method,
           result: response.error ? undefined : response.result,
           error: response.error,
+          token,
         })
         .catch((error: unknown) => console.warn($t("Tarayıcı yanıtı gönderilemedi"), error));
     } else {
@@ -416,6 +418,7 @@ export const useWalletConnectStore = create<WalletConnectState>()((set, get) => 
               requestId: item.source.requestId,
               method: item.method,
               error: { code: 4001, message: $t("Sekme kapatıldı") },
+              token: item.source.token,
             })
             .catch(() => undefined);
         }
