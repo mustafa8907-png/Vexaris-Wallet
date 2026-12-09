@@ -7,6 +7,8 @@ internal object ProviderScript {
 
   private const val PROVIDER = """
 (function () {
+  if (window.__vexReady) return;
+  window.__vexReady = true;
   if (window.top !== window.self) return;
 
   var init = window.__vexInit || {};
@@ -75,7 +77,11 @@ internal object ProviderScript {
     var msg;
     try { msg = JSON.parse(json); } catch (e) { return; }
     if (!msg) return;
-    if (msg.token && msg.token !== frameToken) return;    if (msg.type === 'event') {
+    if (msg.token && msg.token !== frameToken) {
+      try { postDiag({ drop: 'token', got: String(msg.token).slice(0, 12), want: frameToken, id: msg.id, method: msg.method || '' }); } catch (e) { }
+      return;
+    }
+    if (msg.type === 'event') {
       if (msg.name === 'chainChanged') {
         chainId = msg.data;
         connected = accounts.length > 0;
@@ -95,7 +101,10 @@ internal object ProviderScript {
     }
 
     var entry = pending[msg.id];
-    if (!entry) return;
+    if (!entry) {
+      try { postDiag({ drop: 'pending', id: msg.id, method: msg.method || '' }); } catch (e) { }
+      return;
+    }
     delete pending[msg.id];
     if (msg.error) {
       var error = rpcError(msg.error.message || 'Istek reddedildi',
@@ -122,29 +131,28 @@ internal object ProviderScript {
   };
 
   var beaconId = -1000000;
-  function sendBeacon() {
+  function postDiag(extra) {
     try {
       var bridge = window.vexBridge || window.VexBridge;
       if (!bridge || typeof bridge.postMessage !== 'function') return;
-      bridge.postMessage(JSON.stringify({
-        id: beaconId--,
-        method: '__vex_debug',
-        params: [{
-          token: frameToken,
-          href: String(window.location.href).slice(0, 300),
-          top: window.top === window.self,
-          readyState: document.readyState,
-          eth: typeof window.ethereum,
-          vexaris: Boolean(window.ethereum && window.ethereum.isVexaris),
-          bridge: window.vexBridge ? 'listener' : (window.VexBridge ? 'interface' : 'none'),
-          chainId: chainId,
-          connected: connected,
-          accounts: accounts.length,
-          pending: Object.keys(pending).length
-        }]
-      }));
+      var state = {
+        token: frameToken,
+        href: String(window.location.href).slice(0, 300),
+        top: window.top === window.self,
+        readyState: document.readyState,
+        eth: typeof window.ethereum,
+        vexaris: Boolean(window.ethereum && window.ethereum.isVexaris),
+        bridge: window.vexBridge ? 'listener' : (window.VexBridge ? 'interface' : 'none'),
+        chainId: chainId,
+        connected: connected,
+        accounts: accounts.length,
+        pending: Object.keys(pending).length
+      };
+      for (var key in extra) state[key] = extra[key];
+      bridge.postMessage(JSON.stringify({ id: beaconId--, method: '__vex_debug', params: [state] }));
     } catch (e) { }
   }
+  function sendBeacon() { postDiag({}); }
   setTimeout(sendBeacon, 50);
   setInterval(sendBeacon, 5000);
 
