@@ -3,7 +3,7 @@ import { liveEvmChains } from "@/lib/chains/registry";
 import { CHAIN_TOKENS } from "@/lib/chains/tokens";
 import { isSpamToken } from "@/lib/assets/filters";
 import { fetchJson } from "./http";
-import { hexToAmount, rpcBatch, type RpcCall } from "./rpc";
+import { hexToAmount, rpcBatchResults, type RpcCall } from "./rpc";
 
 
 export interface HoldingsResult {
@@ -103,7 +103,7 @@ async function readRpcBalances(
     })),
   ];
 
-  const results = await rpcBatch<string>(chain, calls);
+  const results = await rpcBatchResults<string>(chain, calls);
   const native = hexToAmount(results[0] ?? "0x0", chain.nativeDecimals ?? 18);
   const tokens: Holding[] = [];
 
@@ -127,11 +127,28 @@ async function readRpcBalances(
 async function discoverTokens(chain: Chain, address: string): Promise<Holding[] | null> {
   if (!chain.blockscoutUrl) return null;
 
-  const url = `${chain.blockscoutUrl}/api/v2/addresses/${address}/tokens?type=ERC-20`;
-  const data = await fetchJson<{ items?: BlockscoutTokenItem[] }>(url, {}, 20_000);
+  const base = `${chain.blockscoutUrl}/api/v2/addresses/${address}/tokens?type=ERC-20`;
   const out: Holding[] = [];
+  let nextPageParams: Record<string, string | number> | null | undefined = undefined;
 
-  for (const item of data.items ?? []) {
+  for (let page = 0; page < 8; page += 1) {
+    const query: string = nextPageParams
+      ? `&${new URLSearchParams(
+          Object.entries(nextPageParams).map(([k, v]) => [k, String(v)]),
+        ).toString()}`
+      : "";
+    const data: { items?: BlockscoutTokenItem[]; next_page_params?: Record<string, string | number> | null } =
+      await fetchJson(`${base}${query}`, {}, 20_000);
+
+    collectDiscovered(chain, data.items ?? [], out);
+    nextPageParams = data.next_page_params ?? null;
+    if (!nextPageParams) break;
+  }
+  return out;
+}
+
+function collectDiscovered(chain: Chain, items: BlockscoutTokenItem[], out: Holding[]): void {
+  for (const item of items) {
     const token = item.token;
     const contract = token?.address_hash ?? token?.address;
     const symbol = token?.symbol?.trim();
@@ -158,7 +175,6 @@ async function discoverTokens(chain: Chain, address: string): Promise<Holding[] 
       ...(iconUrl ? { iconUrl } : {}),
     });
   }
-  return out;
 }
 
 function rawToAmount(raw: string, decimals: number): number {

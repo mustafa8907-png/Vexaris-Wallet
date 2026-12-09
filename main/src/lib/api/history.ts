@@ -41,7 +41,12 @@ export interface TxRecord {
   confirmations?: number;
 }
 
-export type HistoryCursors = Record<string, Record<string, string | number> | null>;
+export interface ChainHistoryCursor {
+  native: Record<string, string | number> | null;
+  token: Record<string, string | number> | null;
+}
+
+export type HistoryCursors = Record<string, ChainHistoryCursor | null>;
 
 export interface HistoryPage {
   records: TxRecord[];
@@ -133,15 +138,21 @@ export async function fetchHistoryPage(
 
       const base = `${chain.blockscoutUrl}/api/v2/addresses/${address}`;
       const cursor = cursors[chain.id];
+      const nativeCursor = cursor ? cursor.native : null;
+      const tokenCursor = cursor ? cursor.token : null;
 
-      const [native, tokens] = await Promise.allSettled([
-        fetchJson<Paged<NativeTx>>(`${base}/transactions${pageQuery(cursor)}`, {}, 18_000),
-        fetchJson<Paged<TokenTransfer>>(
-          `${base}/token-transfers?type=ERC-20${pageQuery(cursor, true)}`,
-          {},
-          18_000,
-        ),
-      ]);
+      const nativePromise = nativeCursor !== null || !cursor
+        ? fetchJson<Paged<NativeTx>>(`${base}/transactions${pageQuery(nativeCursor)}`, {}, 18_000)
+        : Promise.resolve<Paged<NativeTx>>({ items: [], next_page_params: null });
+      const tokenPromise = tokenCursor !== null || !cursor
+        ? fetchJson<Paged<TokenTransfer>>(
+            `${base}/token-transfers?type=ERC-20${pageQuery(tokenCursor, true)}`,
+            {},
+            18_000,
+          )
+        : Promise.resolve<Paged<TokenTransfer>>({ items: [], next_page_params: null });
+
+      const [native, tokens] = await Promise.allSettled([nativePromise, tokenPromise]);
 
       if (native.status === "rejected" && tokens.status === "rejected") {
         failed.push(chain.id);
@@ -166,11 +177,14 @@ export async function fetchHistoryPage(
       }
 
       const nativeNext =
-        native.status === "fulfilled" ? native.value.next_page_params ?? null : null;
+        native.status === "fulfilled" ? native.value.next_page_params ?? null : nativeCursor ?? null;
       const tokenNext =
-        tokens.status === "fulfilled" ? tokens.value.next_page_params ?? null : null;
+        tokens.status === "fulfilled" ? tokens.value.next_page_params ?? null : tokenCursor ?? null;
 
-      nextCursors[chain.id] = nativeNext ?? tokenNext;
+      nextCursors[chain.id] =
+        nativeNext === null && tokenNext === null
+          ? null
+          : { native: nativeNext, token: tokenNext };
     }),
   );
 

@@ -160,6 +160,10 @@ export async function buildKyber(
       slippageTolerance: Math.round(slippagePct * 100),
       deadline: Math.floor(Date.now() / 1000) + deadlineSeconds,
       source: KYBER_CLIENT_ID,
+      chargeFeeBy: "currency_out",
+      feeReceiver: FEE_RECIPIENT_EVM,
+      feeAmount: FEE_BPS,
+      isInBps: true,
     },
     20_000,
   );

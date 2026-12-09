@@ -46,6 +46,11 @@ export function UnlockPage() {
   const [bioReady, setBioReady] = useState(false);
   const busyRef = useRef(false);
   const bioTried = useRef(false);
+  const lockoutRef = useRef(0);
+
+  useEffect(() => {
+    lockoutRef.current = lockoutLeft;
+  }, [lockoutLeft]);
 
   useEffect(() => {
     if (lockoutLeft <= 0) return;
@@ -131,6 +136,7 @@ export function UnlockPage() {
   const attempt = useCallback(
     async (secret: string) => {
       if (busyRef.current || !secret) return;
+      if (lockoutRef.current > 0) return;
       busyRef.current = true;
       setBusy(true);
       setError(null);

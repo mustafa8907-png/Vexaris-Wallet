@@ -212,8 +212,27 @@ export function decodePersonalMessage(params: unknown): {
 } {
   const list = Array.isArray(params) ? params : [params];
   const strings = list.filter((item): item is string => typeof item === "string");
-  const address = strings.find((item) => /^0x[0-9a-fA-F]{40}$/.test(item)) ?? "";
-  const message = strings.find((item) => item !== address) ?? "";
+  let address = "";
+  let message = "";
+  if (strings.length >= 2) {
+    const first = strings[0];
+    const second = strings[1];
+    const secondIsAddress = isAddressString(second);
+    const firstIsAddress = isAddressString(first);
+    if (secondIsAddress || !firstIsAddress) {
+      message = first;
+      address = secondIsAddress ? second : "";
+    } else {
+      address = first;
+      message = second;
+    }
+  } else if (strings.length === 1) {
+    message = strings[0];
+  } else {
+    const fallbackAddress = strings.find((item) => /^0x[0-9a-fA-F]{40}$/.test(item)) ?? "";
+    address = fallbackAddress;
+    message = strings.find((item) => item !== fallbackAddress) ?? "";
+  }
   const bytes = hexBytes(message);
   const text = bytes === undefined ? message : utf8(bytes);
   return {
@@ -222,6 +241,10 @@ export function decodePersonalMessage(params: unknown): {
     decodedFromHex: bytes !== undefined,
     target: address,
   };
+}
+
+function isAddressString(value: string): boolean {
+  return /^0x[0-9a-fA-F]{40}$/.test(value.trim());
 }
 
 function hexBytes(value: string): Uint8Array | undefined {
@@ -302,6 +325,23 @@ export function typedPayloadString(params: unknown): string {
     (item) => typeof item === "object" && item !== null && "primaryType" in (item as object),
   );
   return object ? JSON.stringify(object) : "";
+}
+
+export function typedSignerAddress(params: unknown): string {
+  const candidates = Array.isArray(params) ? params : [params];
+  const first = candidates[0];
+  if (typeof first === "string") {
+    const match = first.match(/0x[0-9a-fA-F]{40}/);
+    return match ? match[0] : "";
+  }
+  if (typeof first === "object" && first !== null) {
+    const keys = ["address", "signer", "account", "from"];
+    for (const key of keys) {
+      const value = (first as Record<string, unknown>)[key];
+      if (typeof value === "string" && isAddressString(value)) return value;
+    }
+  }
+  return "";
 }
 
 function parseTypedPayload(text: string): {

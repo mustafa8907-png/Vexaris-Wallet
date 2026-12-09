@@ -13,6 +13,7 @@ import {
   decodeCalldata,
   decodeTransaction,
   typedPayloadString,
+  typedSignerAddress,
   decodePersonalMessage,
 } from "./requests";
 
@@ -100,6 +101,12 @@ export async function prepareTransaction(request: WcRequest): Promise<PreparedTr
 
   const dataHex = tx.dataHex && tx.dataHex !== "0x" ? tx.dataHex : "0x";
   const valueHex = tx.valueHex ?? "0x0";
+  if (valueHex !== "0x" && !/^0x[0-9a-fA-F]+$/.test(valueHex)) {
+    throw new WcExecutionError($t("İşlem değeri geçersiz biçimde gönderildi — 0x önekli onaltılık bekleniyor."));
+  }
+  if (dataHex !== "0x" && !/^0x[0-9a-fA-F]*$/.test(dataHex)) {
+    throw new WcExecutionError($t("İşlem verisi geçersiz biçimde gönderildi — 0x önekli onaltılık bekleniyor."));
+  }
   const [fees, gasLimitHex] = await Promise.all([
     estimateFees(chain),
     tx.gasHex
@@ -170,13 +177,20 @@ export async function execute(request: WcRequest): Promise<unknown> {
       return null;
 
     case "personal_sign": {
-      const { message } = decodePersonalMessage(request.params);
+      const { message, target } = decodePersonalMessage(request.params);
+      if (target && target.toLowerCase() !== address.toLowerCase()) {
+        throw new WcExecutionError($t("İstek bu cüzdanın adresi dışındaki bir hesap için imza istiyor."));
+      }
       return invoke<string>("personal_sign", { message, account: address });
     }
 
     case "eth_signTypedData_v4": {
       const payload = typedPayloadString(request.params);
       if (!payload) throw new WcExecutionError($t("Tip verisi okunamadı."));
+      const signer = typedSignerAddress(request.params);
+      if (signer && signer.toLowerCase() !== address.toLowerCase()) {
+        throw new WcExecutionError($t("İstek bu cüzdanın adresi dışındaki bir hesap için imza istiyor."));
+      }
       return invoke<string>("sign_typed_data", { payload, account: address });
     }
 

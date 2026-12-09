@@ -67,7 +67,7 @@ function knownToken(chainId: string, address?: string) {
   return (CHAIN_TOKENS[chainId] ?? []).find((t) => t.address.toLowerCase() === lower);
 }
 
-function trustedStable(chainId: string, symbol: string, address?: string): boolean {
+export function trustedStable(chainId: string, symbol: string, address?: string): boolean {
   if (!STABLE_SYMBOLS.has(symbol.toUpperCase())) return false;
   return !address || Boolean(knownToken(chainId, address));
 }
@@ -136,10 +136,22 @@ export async function fetchPrices(
     }
   }
 
+  const keepIds = new Set(ids);
+  const mergedByCoin = { ...(cached?.snapshot.byCoin ?? {}), ...prices };
+  const mergedChange = { ...(cached?.snapshot.change ?? {}), ...change };
+  const prunedByCoin: LlamaPriceMap = {};
+  for (const [id, row] of Object.entries(mergedByCoin)) {
+    if (keepIds.has(id)) prunedByCoin[id] = row;
+  }
+  const prunedChange: Record<string, number> = {};
+  for (const [id, value] of Object.entries(mergedChange)) {
+    if (keepIds.has(id)) prunedChange[id] = value;
+  }
+
   const snapshot: PriceSnapshot = {
-    byCoin: { ...(cached?.snapshot.byCoin ?? {}), ...prices },
-    change: { ...(cached?.snapshot.change ?? {}), ...change },
-    bySymbol: { ...(cached?.snapshot.bySymbol ?? {}), ...bySymbol },
+    byCoin: prunedByCoin,
+    change: prunedChange,
+    bySymbol,
     updatedAt: now,
   };
 

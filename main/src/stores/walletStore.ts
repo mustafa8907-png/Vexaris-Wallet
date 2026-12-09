@@ -39,7 +39,9 @@ async function disconnectExternal() {
     const { useWalletConnectStore } = await import("@/stores/walletConnectStore");
     const wc = useWalletConnectStore.getState();
     if (wc.proposal) await wc.rejectProposal().catch(() => undefined);
-    if (wc.request) await wc.rejectRequest().catch(() => undefined);
+    for (const request of [...wc.queue]) {
+      await wc.rejectRequest(request).catch(() => undefined);
+    }
     for (const session of wc.sessions) {
       try {
         await wc.disconnect(session.topic);

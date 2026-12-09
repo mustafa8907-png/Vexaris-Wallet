@@ -21,11 +21,13 @@ import {
 } from "@/lib/swap/assets";
 import { parseUnits, plainNumber, sanitizeAmount, unitsToNumber, formatUnits } from "@/lib/swap/units";
 import {
+  ExecutionError,
   executeIntentsDeposit,
   executeKyberSwap,
   fundIntentsFromEvm,
   waitReceipt,
 } from "@/lib/swap/execute";
+import { rpcBatch } from "@/lib/api/rpc";
 import { fetchIntentsStatus, INTENTS_STATUS_TEXT } from "@/lib/swap/intents";
 import { screenPair } from "@/lib/api/security";
 import { QUOTE_TTL_MS } from "@/lib/swap/config";
@@ -68,7 +70,7 @@ interface SwapState {
   setTo: (id: string) => void;
   flip: () => void;
   setAmount: (raw: string) => void;
-  setPercent: (pct: number) => void;
+  setPercent: (pct: number) => Promise<void>;
   patchSettings: (patch: Partial<SwapSettings>) => void;
   resetSettings: () => void;
   requestQuote: (force?: boolean) => void;
@@ -124,6 +126,38 @@ export function resolveAddress(chainId: string): string {
   return isEvmChain(chainId) ? "" : sampleAddress(chainId) ?? "";
 }
 
+const GAS_RESERVE_GAS_UNITS = 500_000n;
+const GAS_RESERVE_TTL_MS = 60_000;
+const GAS_RESERVE_FALLBACK_WEI = 2_500_000_000_000_000n;
+let gasReserveCache: { chainId: string; units: bigint; at: number } | null = null;
+
+async function nativeGasReserve(chainId: string): Promise<bigint> {
+  const chain = getChain(chainId);
+  if (!chain || chain.kind !== "evm") return 0n;
+  const now = Date.now();
+  if (gasReserveCache && gasReserveCache.chainId === chainId && now - gasReserveCache.at < GAS_RESERVE_TTL_MS) {
+    return gasReserveCache.units;
+  }
+  try {
+    const [base] = await rpcBatch<string>(chain, [{ method: "eth_gasPrice", params: [] }]);
+    const units = BigInt(base || "0x0") * GAS_RESERVE_GAS_UNITS;
+    if (units > 0n) {
+      gasReserveCache = { chainId, units, at: now };
+      return units;
+    }
+  } catch {
+  }
+  return GAS_RESERVE_FALLBACK_WEI;
+}
+
+function safeBigInt(raw: string | undefined | null): bigint {
+  try {
+    return raw ? BigInt(raw) : 0n;
+  } catch {
+    return 0n;
+  }
+}
+
 export function missingAddressLegs(fromId: string, toId: string) {
   const from = findAsset(fromId);
   const to = findAsset(toId);
@@ -136,10 +170,13 @@ export function missingAddressLegs(fromId: string, toId: string) {
 export const useSwapStore = create<SwapState>()(
   persist(
     (set, get) => {
+      const TERMINAL_STAGES: SwapOrder["stage"][] = ["tamamlandi", "iade", "basarisiz", "iptal"];
+
       function patchOrder(id: string, patch: Partial<SwapOrder>) {
         set({
           orders: get().orders.map((o) => {
             if (o.id !== id) return o;
+            if (TERMINAL_STAGES.includes(o.stage) && patch.stage !== o.stage) return o;
             const at = Date.now();
             const trail =
               patch.stage && patch.stage !== o.stage
@@ -237,10 +274,19 @@ export const useSwapStore = create<SwapState>()(
       async function pollIntents(order: SwapOrder) {
         if (!order.depositAddress) return;
         clearPoller(order.id);
+        let ticks = 0;
         const tick = async () => {
+          ticks += 1;
           const current = get().orders.find((o) => o.id === order.id);
           if (!current || ["tamamlandi", "iade", "basarisiz", "iptal"].includes(current.stage)) {
             clearPoller(order.id);
+            return;
+          }
+          if (ticks > 450) {
+            clearPoller(order.id);
+            patchOrder(order.id, {
+              statusText: $t("İzleme durduruldu — İşlemler ekranından yeniden izleyebilirsin"),
+            });
             return;
           }
           try {
@@ -342,7 +388,7 @@ export const useSwapStore = create<SwapState>()(
           scheduleQuote();
         },
 
-        setPercent: (pct) => {
+        setPercent: async (pct) => {
           const from = findAsset(get().fromId);
           if (!from) return;
           const balance = balanceOf(from.id);
@@ -351,7 +397,8 @@ export const useSwapStore = create<SwapState>()(
             return;
           }
           const native = !from.address && getChain(from.chainId)?.kind === "evm";
-          const usable = native ? Math.max(0, balance - 0.0025) : balance;
+          const reserveUnits = native ? await nativeGasReserve(from.chainId) : 0n;
+          const usable = native ? Math.max(0, balance - unitsToNumber(reserveUnits, 18)) : balance;
           const value = (usable * pct) / 100;
           set({ amount: plainNumber(value, from.decimals) });
           scheduleQuote();
@@ -414,6 +461,11 @@ export const useSwapStore = create<SwapState>()(
             if (blocker >= 0) {
               const leg = blocker === 0 ? from : to;
               toast($t("{0} güvenlik denetimini geçemedi — takas yapılmadı", [leg.symbol]), "error");
+              return null;
+            }
+            if (Date.now() > quote.expiresAt) {
+              toast($t("Kotasyon eskidi — yenileniyor"), "info");
+              void runQuote();
               return null;
             }
           }
@@ -497,16 +549,24 @@ export const useSwapStore = create<SwapState>()(
               });
               const chain = getChain(from.chainId);
               if (chain) {
-                const status = await waitReceipt(chain, result.hash);
-                patchOrder(id, {
-                  stage: status === "confirmed" ? "tamamlandi" : "basarisiz",
-                  statusText: status === "confirmed" ? $t("Takas tamamlandı") : $t("İşlem geri alındı"),
-                  amountOut: result.amountOut,
-                });
-                toast(
-                  status === "confirmed" ? $t("Takas tamamlandı") : $t("İşlem başarısız"),
-                  status === "confirmed" ? "success" : "info",
-                );
+                try {
+                  const status = await waitReceipt(chain, result.hash);
+                  patchOrder(id, {
+                    stage: status === "confirmed" ? "tamamlandi" : "basarisiz",
+                    statusText: status === "confirmed" ? $t("Takas tamamlandı") : $t("İşlem geri alındı"),
+                    amountOut: result.amountOut,
+                  });
+                  toast(
+                    status === "confirmed" ? $t("Takas tamamlandı") : $t("İşlem başarısız"),
+                    status === "confirmed" ? "success" : "info",
+                  );
+                } catch {
+                  patchOrder(id, {
+                    statusText: $t("Onay alınamadı — gezginden kontrol et"),
+                  });
+                  set({ amount: "" });
+                  return id;
+                }
               }
             } else {
               const deposit = await executeIntentsDeposit({
@@ -526,6 +586,14 @@ export const useSwapStore = create<SwapState>()(
                 statusText: $t("Yatırma bekleniyor"),
               });
 
+              const freshMin = safeBigInt(deposit.minAmountOut);
+              const agreedMin = safeBigInt(order.minAmountOut);
+              if (agreedMin > 0n && freshMin > 0n && freshMin < agreedMin) {
+                throw new ExecutionError(
+                  $t("Çözünücünün yeni kotasyonu onayladığın minimumun altında — takas güvenli şekilde durduruldu."),
+                );
+              }
+
               if (getChain(from.chainId)?.kind === "evm") {
                 const hash = await fundIntentsFromEvm({
                   from,
@@ -542,11 +610,23 @@ export const useSwapStore = create<SwapState>()(
             set({ amount: "" });
             return id;
           } catch (e) {
-            patchOrder(id, {
-              stage: "basarisiz",
-              error: e instanceof Error ? e.message : String(e),
-              statusText: $t("Yürütme başarısız"),
-            });
+            const current = get().orders.find((o) => o.id === id);
+            const broadcast = current?.stage === "gonderildi" || current?.stage === "isleniyor";
+            if (broadcast) {
+              patchOrder(id, {
+                error: e instanceof Error ? e.message : String(e),
+                statusText: $t("Onay alınamadı — gezginden kontrol et"),
+              });
+              if (current?.engine === "intents" && current.depositAddress) {
+                void pollIntents(current);
+              }
+            } else {
+              patchOrder(id, {
+                stage: "basarisiz",
+                error: e instanceof Error ? e.message : String(e),
+                statusText: $t("Yürütme başarısız"),
+              });
+            }
             toast($t("Takas başlatılamadı"), "info");
             return id;
           } finally {

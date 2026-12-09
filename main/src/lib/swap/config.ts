@@ -10,7 +10,7 @@ export const KYBER_BASE = "https://aggregator-api.kyberswap.com";
 export const KYBER_CLIENT_ID = "vexariswallet";
 export const INTENTS_BASE = "https://1click.chaindefuser.com";
 
-export const INTENTS_FEE_REQUEST_BPS = FEE_BPS * 2;
+export const INTENTS_FEE_REQUEST_BPS = FEE_BPS;
 
 export const KYBER_NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
 

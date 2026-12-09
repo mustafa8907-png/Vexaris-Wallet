@@ -40,7 +40,7 @@ export const useHistoryStore = create<HistoryState>()((set, get) => ({
 
   load: async (address, chainIds, prices, force = false) => {
     const current = get();
-    if (current.loading && current.updatedAt > 0) return;
+    if (current.loading && current.address === address && current.updatedAt > 0) return;
     if (current.loadingMore) return;
 
     set({

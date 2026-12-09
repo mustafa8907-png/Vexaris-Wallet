@@ -91,7 +91,7 @@ function on(value?: string): boolean {
 function toPercent(raw?: string): number {
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) return 0;
-  return n <= 1 ? n * 100 : n;
+  return n * 100;
 }
 
 function isSolana(chain: Chain | undefined): boolean {

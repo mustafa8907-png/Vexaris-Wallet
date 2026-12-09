@@ -262,7 +262,10 @@ export async function executeKyberSwap(params: {
         ...fees,
       });
       onProgress?.($t("Onayın zincire yazılması bekleniyor"));
-      await waitReceipt(chain, approveHash, 90_000);
+      const approveStatus = await waitReceipt(chain, approveHash, 90_000);
+      if (approveStatus !== "confirmed") {
+        throw new ExecutionError($t("Token onayı zincirde başarısız oldu."));
+      }
     }
   }
 
@@ -358,6 +361,14 @@ export async function fundIntentsFromEvm(params: {
   });
 
   onProgress?.($t("Yatırma 1Click'e bildiriliyor"));
-  await submitIntentsDeposit(depositAddress, hash, signature).catch(() => undefined);
+  try {
+    await submitIntentsDeposit(depositAddress, hash, signature);
+  } catch (error) {
+    console.warn($t("1Click bildirimi başarısız — tekrar deneniyor"), error);
+    await new Promise((r) => setTimeout(r, 2000));
+    await submitIntentsDeposit(depositAddress, hash, signature).catch(() => {
+      throw new ExecutionError($t("1Click'e bildirilemedi — İşlemler ekranından hash ile tekrar dene."));
+    });
+  }
   return hash;
 }

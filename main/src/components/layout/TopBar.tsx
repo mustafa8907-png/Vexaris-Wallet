@@ -56,7 +56,10 @@ function AccountButton({ onOpen }: { onOpen: () => void }) {
   const watchAddress = useWatchStore((s) =>
     s.activeId ? (s.wallets.find((w) => w.id === s.activeId)?.address ?? null) : null,
   );
-  const address = kindOf === "evm" ? (watchAddress ?? wallet?.address ?? "") : (custom[defaultChainId] ?? "");
+  const address =
+    kindOf === "evm"
+      ? (watchAddress ?? wallet?.address ?? "")
+      : (custom[wallet?.id ?? "legacy"]?.[defaultChainId] ?? custom.legacy?.[defaultChainId] ?? "");
 
   async function copyAddress() {
     if (!address) {

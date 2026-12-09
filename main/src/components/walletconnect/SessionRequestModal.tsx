@@ -44,17 +44,17 @@ function RequestScreen({ request, waiting }: { request: WcRequest; waiting: numb
   const blocked = Boolean(preview?.blockers.length) || request.isScam || Boolean(readError);
 
   async function onReject() {
-    await reject();
+    await reject(request);
   }
 
   async function onApprove() {
     setBusy(true);
     try {
       const result = await executeBrowserRequest(request);
-      await resolve(result);
+      await resolve(request, result);
       toast(request.method === "eth_sendTransaction" ? $t("İşlem gönderildi") : $t("İmzalandı"), "success");
     } catch (error) {
-      await reject();
+      await reject(request);
       toast(error instanceof Error ? error.message : $t("İstek yürütülemedi"), "error");
       console.warn($t("WalletConnect talebi yürütülemedi"), error);
     } finally {

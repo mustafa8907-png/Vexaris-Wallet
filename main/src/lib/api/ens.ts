@@ -13,8 +13,19 @@ const SELECTOR = {
 };
 
 const NAME_RE = /^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})*\.eth$/;
-const forwardCache = new Map<string, string | null>();
-const reverseCache = new Map<string, string | null>();
+const NEGATIVE_TTL_MS = 5 * 60_000;
+const forwardCache = new Map<string, { value: string | null; at: number }>();
+const reverseCache = new Map<string, { value: string | null; at: number }>();
+
+function cacheHit(cache: Map<string, { value: string | null; at: number }>, key: string): string | null | undefined {
+  const hit = cache.get(key);
+  if (!hit) return undefined;
+  if (hit.value === null && Date.now() - hit.at > NEGATIVE_TTL_MS) {
+    cache.delete(key);
+    return undefined;
+  }
+  return hit.value;
+}
 
 export function looksLikeEnsName(input: string): boolean {
   return NAME_RE.test(input.trim().toLowerCase());
@@ -68,7 +79,8 @@ async function resolverOf(node: string): Promise<string | null> {
 
 export async function resolveEnsName(name: string): Promise<string | null> {
   const key = name.trim().toLowerCase();
-  if (forwardCache.has(key)) return forwardCache.get(key) ?? null;
+  const cached = cacheHit(forwardCache, key);
+  if (cached !== undefined) return cached;
   if (!looksLikeEnsName(key)) return null;
 
   let address: string | null = null;
@@ -87,13 +99,14 @@ export async function resolveEnsName(name: string): Promise<string | null> {
   } catch {
     address = null;
   }
-  forwardCache.set(key, address);
+  forwardCache.set(key, { value: address, at: Date.now() });
   return address;
 }
 
 export async function reverseEnsName(address: string): Promise<string | null> {
   const key = address.toLowerCase();
-  if (reverseCache.has(key)) return reverseCache.get(key) ?? null;
+  const cached = cacheHit(reverseCache, key);
+  if (cached !== undefined) return cached;
   if (!/^0x[0-9a-fA-F]{40}$/.test(address)) return null;
 
   let name: string | null = null;
@@ -113,6 +126,6 @@ export async function reverseEnsName(address: string): Promise<string | null> {
   } catch {
     name = null;
   }
-  reverseCache.set(key, name);
+  reverseCache.set(key, { value: name, at: Date.now() });
   return name;
 }

@@ -13,33 +13,74 @@ interface RpcReply<T> {
   error?: { code: number; message: string };
 }
 
-export async function rpcBatch<T = unknown>(chain: Chain, calls: RpcCall[]): Promise<T[]> {
-  if (calls.length === 0) return [];
+async function postBatch<T>(url: string, payload: unknown[]): Promise<Map<number, RpcReply<T>>> {
+  const replies = await postJson<RpcReply<T>[] | RpcReply<T>>(url, payload, 10_000);
+  const list = Array.isArray(replies) ? replies : [replies];
+  const byId = new Map<number, RpcReply<T>>();
+  for (const reply of list) {
+    if (reply && typeof reply.id === "number") byId.set(reply.id, reply);
+  }
+  return byId;
+}
 
-  const endpoints = [chain.rpcUrl, ...(chain.rpcFallbacks ?? [])];
-  const payload = calls.map((call, i) => ({
+function batchPayload(calls: RpcCall[]): unknown[] {
+  return calls.map((call, i) => ({
     jsonrpc: "2.0",
     id: i + 1,
     method: call.method,
     params: call.params,
   }));
+}
+
+async function tryBatch<T>(chain: Chain, calls: RpcCall[]): Promise<Map<number, RpcReply<T>>> {
+  if (calls.length === 0) return new Map();
+
+  const endpoints = [chain.rpcUrl, ...(chain.rpcFallbacks ?? [])];
+  const payload = batchPayload(calls);
 
   let lastError: unknown;
   for (const url of endpoints) {
     try {
-      const replies = await postJson<RpcReply<T>[] | RpcReply<T>>(url, payload, 10_000);
-      const list = Array.isArray(replies) ? replies : [replies];
-      if (list.length !== calls.length) throw new Error($t("Eksik RPC yanıtı"));
-
-      const failed = list.find((r) => r.error);
-      if (failed?.error) throw new Error(`${failed.error.code}: ${failed.error.message}`);
-
-      return list.map((r) => r.result as T);
+      const byId = await postBatch<T>(url, payload);
+      if (calls.every((_, i) => byId.has(i + 1))) return byId;
+      lastError = new Error($t("Eksik RPC yanıtı"));
     } catch (e) {
       lastError = e;
     }
   }
   throw lastError instanceof Error ? lastError : new Error($t("RPC erişilemedi"));
+}
+
+async function fetchBatch<T>(
+  chain: Chain,
+  calls: RpcCall[],
+): Promise<{ results: (T | null)[]; error: string | null }> {
+  const byId = await tryBatch<T>(chain, calls);
+  let error: string | null = null;
+  const results = calls.map((_call, i) => {
+    const reply = byId.get(i + 1);
+    if (!reply) return null;
+    if (reply.error) {
+      if (error === null) error = `${reply.error.code}: ${reply.error.message}`;
+      return null;
+    }
+    return (reply.result ?? null) as T | null;
+  });
+  return { results, error };
+}
+
+export async function rpcBatchResults<T>(chain: Chain, calls: RpcCall[]): Promise<(T | null)[]> {
+  const { results } = await fetchBatch<T>(chain, calls);
+  return results;
+}
+
+export async function rpcBatch<T = unknown>(chain: Chain, calls: RpcCall[]): Promise<T[]> {
+  const { results, error } = await fetchBatch<T>(chain, calls);
+  const missIndex = results.findIndex((r) => r === null);
+  if (missIndex >= 0) {
+    throw new Error(error ?? $t("Eksik RPC yanıtı: {0}", [calls[missIndex].method]));
+  }
+  return results as T[];
 }
 
 export function hexToAmount(hex: string, decimals: number): number {

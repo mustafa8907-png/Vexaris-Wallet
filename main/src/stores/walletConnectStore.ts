@@ -81,8 +81,8 @@ interface WalletConnectState {
   approveProposal: (chains: string[]) => Promise<void>;
   rejectProposal: () => Promise<void>;
   disconnect: (topic: string) => Promise<void>;
-  resolveRequest: (result: unknown) => Promise<void>;
-  rejectRequest: () => Promise<void>;
+  resolveRequest: (request: WcRequest, result: unknown) => Promise<void>;
+  rejectRequest: (request?: WcRequest) => Promise<void>;
   enqueueBrowserRequest: (request: WcRequest) => void;
   dropBrowserTab: (tabId: string) => void;
   refresh: () => void;
@@ -294,16 +294,18 @@ export const useWalletConnectStore = create<WalletConnectState>()((set, get) => 
         instance.on("session_expire", (args) => {
           verified.delete(args.topic);
           set((state) => ({ sessions: state.sessions.filter((s) => s.topic !== args.topic) }));
+          dropTopic(args.topic);
         });
 
         instance.on("session_update", ({ topic, params }) => {
           const namespace = params.namespaces?.[EIP155_NAMESPACE];
+          const chains = namespaceChains(namespace ?? {}).filter((chain) => knownCaip2().has(chain));
           set((state) => ({
             sessions: state.sessions.map((s) =>
               s.topic === topic
                 ? {
                     ...s,
-                    chains: namespaceChains(namespace ?? {}),
+                    chains: chains.length > 0 ? chains : s.chains,
                     methods: namespace?.methods ?? s.methods,
                     accounts: namespace?.accounts ?? s.accounts,
                   }
@@ -386,14 +388,13 @@ export const useWalletConnectStore = create<WalletConnectState>()((set, get) => 
       dropTopic(topic);
     },
 
-    resolveRequest: async (result) => {
-      const request = get().request;
-      if (request) await answer(request, { result });
+    resolveRequest: async (request, result) => {
+      await answer(request, { result });
     },
 
-    rejectRequest: async () => {
-      const request = get().request;
-      if (request) await answer(request, { error: getSdkError("USER_REJECTED") });
+    rejectRequest: async (request) => {
+      const target = request ?? get().request;
+      if (target) await answer(target, { error: getSdkError("USER_REJECTED") });
     },
 
     enqueueBrowserRequest: (request) => {

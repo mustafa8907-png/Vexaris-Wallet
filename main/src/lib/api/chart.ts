@@ -1,7 +1,8 @@
 import type { Holding } from "@/types/chain";
 import { getChain } from "@/lib/chains/registry";
-import { STABLE_SYMBOLS } from "@/lib/chains/tokens";
 import { fetchJson } from "./http";
+import { trustedStable } from "./prices";
+import { CG_PLATFORMS } from "./market";
 import {
   coinId,
   llamaChart,
@@ -26,7 +27,7 @@ export async function fetchPortfolioSeries(
 
   for (const h of active) {
     const id = coinId(getChain(h.chainId), h.address);
-    if (!id || STABLE_SYMBOLS.has(h.tokenSymbol.toUpperCase())) {
+    if (!id || trustedStable(h.chainId, h.tokenSymbol, h.address)) {
       constantUsd += h.usdValue;
       continue;
     }
@@ -84,19 +85,6 @@ export async function fetchCoinSeries(
   const fallback = await coinGeckoSeries(chainId, address, range).catch(() => [] as SeriesPoint[]);
   return fallback.length > 1 ? fallback : series;
 }
-
-const CG_PLATFORMS: Record<string, string> = {
-  ethereum: "ethereum",
-  polygon: "polygon-pos",
-  bsc: "binance-smart-chain",
-  arbitrum: "arbitrum-one",
-  optimism: "optimistic-ethereum",
-  base: "base",
-  avalanche: "avalanche",
-  sonic: "sonic-chain",
-  linea: "linea",
-  unichain: "unichain",
-};
 
 const CG_RANGE_DAYS: Record<ChartRange, number> = {
   "1h": 1,

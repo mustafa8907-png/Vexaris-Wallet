@@ -13,6 +13,7 @@ export function SessionProposalModal() {
   const approve = useWalletConnectStore((s) => s.approveProposal);
   const reject = useWalletConnectStore((s) => s.rejectProposal);
   const [extra, setExtra] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => setExtra([]), [proposal?.id]);
 
@@ -22,10 +23,14 @@ export function SessionProposalModal() {
   const blocked = proposal.gaps.length > 0;
 
   async function onApprove() {
+    if (busy) return;
+    setBusy(true);
     try {
       await approve(extra);
     } catch (error) {
       toast(error instanceof Error ? error.message : $t("Bağlantı kurulamadı"), "error");
+    } finally {
+      setBusy(false);
     }
   }
 

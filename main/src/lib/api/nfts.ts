@@ -21,6 +21,7 @@ interface BlockscoutNft {
 
 interface BlockscoutNftResponse {
   items?: BlockscoutNft[];
+  next_page_params?: Record<string, string | number> | null;
 }
 
 export async function fetchNfts(
@@ -38,12 +39,22 @@ export async function fetchNfts(
   await Promise.all(
     chains.map(async (chain) => {
       try {
-        const url =
+        const base =
           `${chain.blockscoutUrl}/api/v2/addresses/${address}/nft` +
           `?type=ERC-721,ERC-1155`;
-        const data = await fetchJson<BlockscoutNftResponse>(url, {}, 15_000);
-        for (const item of data.items ?? []) {
-          nfts.push(mapNft(item, chain.id, nfts.length));
+        let nextPage: Record<string, string | number> | null | undefined = undefined;
+        for (let page = 0; page < 5 && nfts.length < limit; page += 1) {
+          const query: string = nextPage
+            ? `&${new URLSearchParams(
+                Object.entries(nextPage).map(([k, v]) => [k, String(v)]),
+              ).toString()}`
+            : "";
+          const data: BlockscoutNftResponse = await fetchJson(`${base}${query}`, {}, 15_000);
+          for (const item of data.items ?? []) {
+            nfts.push(mapNft(item, chain.id, nfts.length));
+          }
+          nextPage = data.next_page_params ?? null;
+          if (!nextPage) break;
         }
       } catch {
         failed.push(chain.id);

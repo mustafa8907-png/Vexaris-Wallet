@@ -48,6 +48,7 @@ const EMPTY_SNAPSHOT: PriceSnapshot = {
 };
 
 let seriesSeq = 0;
+let queuedAddress: string | null = null;
 
 function withLivePoint(series: SeriesPoint[], totalUsd: number): SeriesPoint[] {
   if (series.length === 0) return series;
@@ -76,14 +77,21 @@ export const usePortfolioStore = create<PortfolioState>()((set, get) => ({
 
   refresh: async (address, force = false) => {
     const current = get();
-    if (current.refreshing) return;
+    if (current.refreshing) {
+      if (current.address !== address) queuedAddress = address;
+      return;
+    }
 
+    const switching = current.address !== address;
     set({
       address,
       refreshing: true,
-      loading: current.updatedAt === 0,
+      loading: current.updatedAt === 0 || switching,
       error: null,
     });
+    if (switching) {
+      set({ holdings: [], balances: {}, series: [], totalUsd: 0, changePct: 0 });
+    }
 
     try {
       const enabled = useChainStore.getState().enabledChainIds;
@@ -94,38 +102,42 @@ export const usePortfolioStore = create<PortfolioState>()((set, get) => ({
       const range = get().range;
       const series = withLivePoint(get().series, totalUsd);
 
-      set({
-        holdings,
-        balances: groupByChain(holdings),
-        prices: snapshot.bySymbol,
-        snapshot,
-        series,
-        totalUsd,
-        changePct: series.length > 1 ? seriesChange(series) : weightedChange(holdings),
-        loading: false,
-        refreshing: false,
-        failedChains: failed,
-        partialChains: partial,
-        noSourceChains: noSource,
-        updatedAt: Date.now(),
-        error: failed.length > 0 && holdings.length === 0
-          ? $t("Ağlara ulaşılamadı — bağlantını ve RPC uçlarını kontrol et.")
-          : null,
-      });
+      if (get().address !== address) {
+        set({ refreshing: false });
+      } else {
+        set({
+          holdings,
+          balances: groupByChain(holdings),
+          prices: snapshot.bySymbol,
+          snapshot,
+          series,
+          totalUsd,
+          changePct: series.length > 1 ? seriesChange(series) : weightedChange(holdings),
+          loading: false,
+          refreshing: false,
+          failedChains: failed,
+          partialChains: partial,
+          noSourceChains: noSource,
+          updatedAt: Date.now(),
+          error: failed.length > 0 && holdings.length === 0
+            ? $t("Ağlara ulaşılamadı — bağlantını ve RPC uçlarını kontrol et.")
+            : null,
+        });
 
-      if (force || series.length === 0) {
-        const seq = ++seriesSeq;
-        void fetchPortfolioSeries(holdings, range).then(
-          (next) => {
-            if (seq !== seriesSeq || get().range !== range) return;
-            set({
-              series: withLivePoint(next, totalUsd),
-              changePct: next.length > 1 ? seriesChange(next) : weightedChange(holdings),
-            });
-          },
-          () => {
-          },
-        );
+        if (force || series.length === 0) {
+          const seq = ++seriesSeq;
+          void fetchPortfolioSeries(holdings, range).then(
+            (next) => {
+              if (seq !== seriesSeq || get().range !== range) return;
+              set({
+                series: withLivePoint(next, totalUsd),
+                changePct: next.length > 1 ? seriesChange(next) : weightedChange(holdings),
+              });
+            },
+            () => {
+            },
+          );
+        }
       }
     } catch (e) {
       set({
@@ -134,6 +146,10 @@ export const usePortfolioStore = create<PortfolioState>()((set, get) => ({
         error: e instanceof Error ? e.message : String(e),
       });
     }
+
+    const next = queuedAddress;
+    queuedAddress = null;
+    if (next) void get().refresh(next);
   },
 
   setRange: async (range) => {

@@ -1416,4 +1416,17 @@ export const EN: Record<string, string> = {
   "Öncelik (Gwei)": "Priority (Gwei)",
   "Öncelik ücretinden büyük, sıfırdan büyük olmalı.":
     "Must be greater than the priority fee and above zero.",
+  "İşlem değeri geçersiz biçimde gönderildi — 0x önekli onaltılık bekleniyor.":
+    "Transaction value was sent in an invalid format — a 0x-prefixed hex is expected.",
+  "İşlem verisi geçersiz biçimde gönderildi — 0x önekli onaltılık bekleniyor.":
+    "Transaction data was sent in an invalid format — a 0x-prefixed hex is expected.",
+  "Eksik RPC yanıtı: {0}": "Incomplete RPC response: {0}",
+  "Token onayı zincirde başarısız oldu.": "The token approval failed on-chain.",
+  "1Click bildirimi başarısız — tekrar deneniyor": "1Click notification failed — retrying",
+  "1Click'e bildirilemedi — İşlemler ekranından hash ile tekrar dene.":
+    "Could not notify 1Click — retry from the Activity screen with the hash.",
+  "İzleme durduruldu — İşlemler ekranından yeniden izleyebilirsin":
+    "Tracking stopped — you can track again from the Activity screen",
+  "Çözünücünün yeni kotasyonu onayladığın minimumun altında — takas güvenli şekilde durduruldu.":
+    "The solver's new quote is below the minimum you approved — the swap was safely stopped.",
 };

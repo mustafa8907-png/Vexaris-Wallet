@@ -72,7 +72,9 @@ export function SwapPage() {
   const execute = useSwapStore((s) => s.execute);
   const trackOrder = useSwapStore((s) => s.trackOrder);
 
-  const savedAddressCount = useAccountStore((s) => Object.keys(s.custom).length);
+  const savedAddressCount = useAccountStore((s) =>
+    Object.values(s.custom).reduce((n, m) => n + Object.keys(m ?? {}).length, 0),
+  );
 
   const [picker, setPicker] = useState<"from" | "to" | null>(null);
   const [confirming, setConfirming] = useState(false);

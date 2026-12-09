@@ -11,6 +11,7 @@ export interface RpcProbe {
 }
 
 interface Reply {
+  id?: number;
   result?: string;
   error?: { message?: string };
 }
@@ -44,7 +45,9 @@ export async function probeRpc(url: string, expectedChainId?: number): Promise<R
       10_000,
     );
     const list = Array.isArray(replies) ? replies : [replies];
-    const chainReply = list.find((r) => r.result?.startsWith("0x"));
+    const byId = new Map(list.filter((r) => typeof r.id === "number").map((r) => [r.id as number, r]));
+    const chainReply = byId.get(1);
+    const blockReply = byId.get(2);
     const failed = list.find((r) => r.error);
     if (failed?.error) {
       return {
@@ -54,9 +57,8 @@ export async function probeRpc(url: string, expectedChainId?: number): Promise<R
       };
     }
 
-    const chainId = chainReply?.result ? Number(BigInt(chainReply.result)) : undefined;
-    const blockReply = list[1]?.result;
-    const blockNumber = blockReply ? Number(BigInt(blockReply)) : undefined;
+    const chainId = chainReply?.result?.startsWith("0x") ? Number(BigInt(chainReply.result)) : undefined;
+    const blockNumber = blockReply?.result?.startsWith("0x") ? Number(BigInt(blockReply.result)) : undefined;
 
     if (chainId == null) {
       return {

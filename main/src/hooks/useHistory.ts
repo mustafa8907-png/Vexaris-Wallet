@@ -29,7 +29,9 @@ export function useHistory() {
     const load = () =>
       void useHistoryStore.getState().load(address, chains, snapshot ?? EMPTY_SNAPSHOT);
     const idle = deferUntilIdle(load);
-    return () => idle();
+    return () => {
+      if (loadedKey.current !== key) idle();
+    };
   }, [address, enabledKey, snapshot]);
 
   useEffect(() => {

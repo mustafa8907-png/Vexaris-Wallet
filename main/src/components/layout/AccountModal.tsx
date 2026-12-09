@@ -23,6 +23,7 @@ export function AccountModal({ open, onClose }: { open: boolean; onClose: () => 
   );
   const walletAddress = watchAddress ?? vaultAddress;
   const lock = useWalletStore((s) => s.lock);
+  const wallet = useWalletStore((s) => s.wallet);
   const custom = useAccountStore((s) => s.custom);
   const defaultChainId = useAccountStore((s) => s.defaultChainId);
   const setDefaultChain = useAccountStore((s) => s.setDefaultChain);
@@ -50,7 +51,7 @@ export function AccountModal({ open, onClose }: { open: boolean; onClose: () => 
       )}
       <div className="space-y-1.5">
         {rows.map((chainId) => {
-          const address = isEvmChain(chainId) ? walletAddress : (custom[chainId] ?? "");
+          const address = isEvmChain(chainId) ? walletAddress : (custom[wallet?.id ?? "legacy"]?.[chainId] ?? custom.legacy?.[chainId] ?? "");
           const isDefault = chainId === defaultChainId;
           if (editing === chainId) {
             return (
