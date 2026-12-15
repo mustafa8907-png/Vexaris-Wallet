@@ -6,6 +6,7 @@ import { CG_PLATFORMS } from "./market";
 import {
   coinId,
   llamaChart,
+  RANGE_PARAMS,
   valueAt,
   type ChartRange,
   type SeriesPoint,
@@ -14,6 +15,10 @@ import {
 export type { ChartRange, SeriesPoint };
 
 const MAX_CHART_COINS = 10;
+
+export function expectedPoints(range: ChartRange): number {
+  return Math.max(8, Math.floor(RANGE_PARAMS[range].span / 4));
+}
 
 export async function fetchPortfolioSeries(
   holdings: Holding[],
@@ -81,9 +86,28 @@ export async function fetchCoinSeries(
   if (!id) return [];
   const charts = await llamaChart([id], range);
   const series = charts[id] ?? [];
-  if (series.length > 1 || !address) return series;
+  if (series.length >= expectedPoints(range) || !address) return series;
   const fallback = await coinGeckoSeries(chainId, address, range).catch(() => [] as SeriesPoint[]);
-  return fallback.length > 1 ? fallback : series;
+  return fallback.length > series.length ? fallback : series;
+}
+
+const idSeriesCache = new Map<string, { ts: number; series: SeriesPoint[] }>();
+
+export async function fetchGeckoIdSeries(
+  geckoId: string,
+  range: ChartRange,
+): Promise<SeriesPoint[]> {
+  const key = `${geckoId}|${range}`;
+  const hit = idSeriesCache.get(key);
+  if (hit && Date.now() - hit.ts < CG_TTL_MS) return hit.series;
+  const data = await fetchJson<{ prices?: [number, number][] }>(
+    `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(geckoId)}/market_chart?vs_currency=usd&days=${CG_RANGE_DAYS[range]}`,
+    {},
+    15_000,
+  );
+  const series = (data.prices ?? []).map(([t, v]) => ({ t, v }));
+  if (series.length > 1) idSeriesCache.set(key, { ts: Date.now(), series });
+  return series;
 }
 
 const CG_RANGE_DAYS: Record<ChartRange, number> = {

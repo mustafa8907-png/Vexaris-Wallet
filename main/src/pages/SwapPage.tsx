@@ -423,6 +423,7 @@ export function SwapPage() {
           selectedId={picker === "from" ? fromId : toId}
           counterpart={picker === "from" ? to : from}
           side={picker}
+          defaultChainId={from?.chainId}
           onSelect={picker === "from" ? setFrom : setTo}
           onClose={() => setPicker(null)}
         />

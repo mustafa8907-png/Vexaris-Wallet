@@ -1,8 +1,9 @@
 import { fetchJson } from "./http";
+import { CG_PLATFORMS, chainIdForPlatforms } from "./market";
 import { cacheGet, cacheSet } from "@/lib/db";
 
 const BASE = "https://api.coingecko.com/api/v3";
-const LIST_KEY = "coingecko:coins-list";
+const LIST_KEY = "coingecko:coins-list-v2";
 const LIST_TTL_MS = 24 * 3_600_000;
 const MARKETS_TTL_MS = 5 * 60_000;
 const MARKETS_GROUP = 250;
@@ -11,9 +12,18 @@ export interface CoinListEntry {
   id: string;
   symbol: string;
   name: string;
+  chainId?: string;
+  address?: string;
 }
 
 type StoredList = { ts: number; entries: CoinListEntry[] };
+
+interface RawListEntry {
+  id?: string;
+  symbol?: string;
+  name?: string;
+  platforms?: Record<string, string>;
+}
 
 let memList: StoredList | null = null;
 let listTask: Promise<CoinListEntry[]> | null = null;
@@ -34,10 +44,22 @@ async function loadList(): Promise<CoinListEntry[]> {
     return stored.entries;
   }
   try {
-    const raw = await fetchJson<Partial<CoinListEntry>[]>(`${BASE}/coins/list`, {}, 25_000);
-    const entries = raw
-      .filter((r): r is CoinListEntry => Boolean(r?.id && r.symbol && r.name))
-      .map((r) => ({ id: r.id, symbol: r.symbol.toUpperCase(), name: r.name }));
+    const raw = await fetchJson<RawListEntry[]>(`${BASE}/coins/list?include_platform=true`, {}, 30_000);
+    const entries: CoinListEntry[] = [];
+    for (const r of raw) {
+      if (!r?.id || !r.symbol || !r.name) continue;
+      const platforms = r.platforms ?? {};
+      const chainId = chainIdForPlatforms(platforms);
+      const slug = chainId ? CG_PLATFORMS[chainId] : undefined;
+      const address = slug ? platforms[slug] || undefined : undefined;
+      entries.push({
+        id: r.id,
+        symbol: r.symbol.toUpperCase(),
+        name: r.name,
+        ...(chainId ? { chainId } : {}),
+        ...(address ? { address } : {}),
+      });
+    }
     if (entries.length === 0) throw new Error("empty list");
     const next: StoredList = { ts: Date.now(), entries };
     memList = next;
@@ -56,6 +78,7 @@ export interface CoinMarketRow {
   id: string;
   symbol: string;
   name: string;
+  image?: string;
   currentPrice?: number;
   marketCap?: number;
   marketCapRank?: number;
@@ -74,6 +97,7 @@ interface RawMarket {
   id?: string;
   symbol?: string;
   name?: string;
+  image?: string;
   current_price?: number;
   market_cap?: number;
   market_cap_rank?: number;
@@ -140,6 +164,7 @@ async function fetchMarkets(ids: string[], vs: string): Promise<Record<string, C
       id: row.id,
       symbol: (row.symbol ?? "").toUpperCase(),
       name: row.name ?? row.id,
+      image: row.image || undefined,
       currentPrice: row.current_price,
       marketCap: row.market_cap,
       marketCapRank: row.market_cap_rank ?? undefined,
@@ -155,4 +180,14 @@ async function fetchMarkets(ids: string[], vs: string): Promise<Record<string, C
     };
   }
   return out;
+}
+
+export async function coinByAddress(address: string): Promise<CoinListEntry | null> {
+  const key = address.trim().toLowerCase();
+  if (!key) return null;
+  const list = await coinList();
+  for (const entry of list) {
+    if (entry.address?.toLowerCase() === key) return entry;
+  }
+  return null;
 }

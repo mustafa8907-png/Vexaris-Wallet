@@ -1336,6 +1336,15 @@ export const EN: Record<string, string> = {
   "paralel yol": "parallel route",
   "Adres takas listesinde değil — sözleşmeyi cüzdandan ekleyin.":
     "Address is not in the swap list — add the contract from your wallet.",
+  "Bu sözleşmeyi takasa ekle": "Add this contract to swap",
+  "Sözleşme okunuyor…": "Reading contract…",
+  "Sözleşme okunamadı — bu adres bu ağda bir token olmayabilir.":
+    "Could not read the contract — this address may not be a token on this network.",
+  "Bu sözleşme {0} ağında bulundu.": "This contract was found on {0}.",
+  "Takas listesinde yok — {0} ağında bulundu:": "Not in the swap list — found on {0} networks:",
+  "Token bilgisi okunamadı — tekrar dene.": "Could not read token details — try again.",
+  "Diğer ağlar aranıyor…": "Searching other networks…",
+  "ekle": "add",
   "Keskin": "Sharp",
   "Yumuşak": "Soft",
   "Ekstra yumuşak": "Extra soft",

@@ -1,11 +1,22 @@
 import { t as $t } from "@/lib/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Badge, Check, Search, Star, X } from "@/kit";
+import { Badge, Check, Loader, Plus, Search, Star, X } from "@/kit";
 import { TokenIcon } from "@/components/TokenIcon";
 import { usePortfolioStore } from "@/stores/portfolioStore";
-import { chainLabel, type SwapAsset } from "@/lib/swap/assets";
+import { toast } from "@/stores/toastStore";
+import {
+  chainLabel,
+  fetchErc20Asset,
+  registerAssets,
+  remoteSwapCandidates,
+  resolveRemoteCandidate,
+  type RemoteSwapCandidate,
+  type SwapAsset,
+} from "@/lib/swap/assets";
 import { canUseIntents, canUseKyber } from "@/lib/swap/engine";
+import { coinByAddress } from "@/lib/api/coingeckoList";
+import { getChain } from "@/lib/chains/registry";
 import { detectAddress, normalizeTokenText } from "@/lib/tokens";
 import { formatAmount, formatUsd, cn } from "@/lib/utils";
 
@@ -31,16 +42,29 @@ interface Props {
   selectedId: string;
   counterpart?: SwapAsset;
   side: "from" | "to";
+  defaultChainId?: string;
   onSelect: (id: string) => void;
   onClose: () => void;
 }
 
-export function TokenPicker({ assets, selectedId, counterpart, side, onSelect, onClose }: Props) {
+export function TokenPicker({
+  assets,
+  selectedId,
+  counterpart,
+  side,
+  defaultChainId,
+  onSelect,
+  onClose,
+}: Props) {
   const holdings = usePortfolioStore((s) => s.holdings);
   const [query, setQuery] = useState("");
   const [chainFilter, setChainFilter] = useState<string>("all");
   const [ownedOnly, setOwnedOnly] = useState(false);
   const [cursor, setCursor] = useState(0);
+  const [remote, setRemote] = useState<RemoteSwapCandidate[]>([]);
+  const [remoteBusy, setRemoteBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [knownChain, setKnownChain] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -68,9 +92,9 @@ export function TokenPicker({ assets, selectedId, counterpart, side, onSelect, o
   const match = useMemo(() => {
     const q = query.trim();
     const nq = normalizeTokenText(q);
-    const addr = q ? detectAddress(q) : null;
+    const addr = q ? detectAddress(q, defaultChainId ?? "ethereum") : null;
     return { nq, addr };
-  }, [query]);
+  }, [query, defaultChainId]);
 
   const rows = useMemo(() => {
     const { nq, addr } = match;
@@ -109,6 +133,91 @@ export function TokenPicker({ assets, selectedId, counterpart, side, onSelect, o
     if (!match.addr) return false;
     return !assets.some((a) => (a.address ?? "").toLowerCase() === match.addr!.address.toLowerCase());
   }, [assets, match.addr]);
+
+  const addableChain = useMemo(() => {
+    if (!match.addr || !addrOutsideUniverse) return null;
+    const known = knownChain ?? match.addr.chainId;
+    const chain = getChain(known);
+    return chain?.kind === "evm" ? known : null;
+  }, [match.addr, addrOutsideUniverse, knownChain]);
+
+  useEffect(() => {
+    if (!match.addr) {
+      setKnownChain(null);
+      return;
+    }
+    let cancelled = false;
+    coinByAddress(match.addr.address)
+      .then((entry) => {
+        if (!cancelled) setKnownChain(entry?.chainId ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setKnownChain(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [match.addr]);
+
+  useEffect(() => {
+    const q = query.trim().toLowerCase();
+    if (q.length < 2 || match.addr || rows.length > 0) {
+      setRemote([]);
+      setRemoteBusy(false);
+      return;
+    }
+    let cancelled = false;
+    setRemoteBusy(true);
+    remoteSwapCandidates(q)
+      .then((list) => {
+        if (cancelled) return;
+        setRemote(chainFilter === "all" ? list : list.filter((c) => c.chainId === chainFilter));
+      })
+      .catch(() => {
+        if (!cancelled) setRemote([]);
+      })
+      .finally(() => {
+        if (!cancelled) setRemoteBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [query, match.addr, chainFilter, rows.length]);
+
+  async function addContract() {
+    const addr = match.addr;
+    const chainId = addableChain;
+    if (!addr || !chainId || adding) return;
+    setAdding(true);
+    try {
+      const asset = await fetchErc20Asset(chainId, addr.address);
+      if (!asset) {
+        toast($t("Sözleşme okunamadı — bu adres bu ağda bir token olmayabilir."), "error");
+        return;
+      }
+      registerAssets([asset]);
+      onSelect(asset.id);
+      onClose();
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function pickRemote(candidate: RemoteSwapCandidate) {
+    if (adding) return;
+    setAdding(true);
+    try {
+      const asset = await resolveRemoteCandidate(candidate);
+      if (!asset) {
+        toast($t("Token bilgisi okunamadı — tekrar dene."), "error");
+        return;
+      }
+      onSelect(asset.id);
+      onClose();
+    } finally {
+      setAdding(false);
+    }
+  }
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -211,13 +320,69 @@ export function TokenPicker({ assets, selectedId, counterpart, side, onSelect, o
 
         <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-1.5">
           {rows.length === 0 ? (
-            <div className="px-4 py-12 text-center">
-              <p className="text-[13px] text-textsoft">{$t("Eşleşen varlık yok")}</p>
-              <p className="mt-1 text-[11px] text-muted">
-                {addrOutsideUniverse
-                  ? $t("Adres takas listesinde değil — sözleşmeyi cüzdandan ekleyin.")
-                  : $t("Aramayı kısalt veya zincir filtresini kaldır.")}
-              </p>
+            <div className="px-4 py-8 text-center">
+              {addableChain ? (
+                <>
+                  <p className="text-[13px] text-textsoft">{$t("Eşleşen varlık yok")}</p>
+                  <p className="mt-1 text-[11px] text-muted">
+                    {$t("Bu sözleşme {0} ağında bulundu.", [chainLabel(addableChain)])}
+                  </p>
+                  <button
+                    onClick={() => void addContract()}
+                    disabled={adding}
+                    className="focus-ring mx-auto mt-3 inline-flex h-9 items-center gap-2 rounded-ctrl border border-brand/40 bg-brandsoft px-4 text-[12px] font-medium text-brand transition-colors hover:bg-brand/15 disabled:opacity-50"
+                  >
+                    {adding ? <Loader size={13} className="animate-spin" /> : <Plus size={13} />}
+                    {adding ? $t("Sözleşme okunuyor…") : $t("Bu sözleşmeyi takasa ekle")}
+                  </button>
+                </>
+              ) : remote.length > 0 ? (
+                <>
+                  <p className="mb-1 text-[11px] text-muted">
+                    {$t("Takas listesinde yok — {0} ağında bulundu:", [remote.length])}
+                  </p>
+                  <div className="mt-1 space-y-0.5 text-left">
+                    {remote.map((candidate) => (
+                      <button
+                        key={candidate.id}
+                        onClick={() => void pickRemote(candidate)}
+                        disabled={adding}
+                        className="flex w-full items-center gap-3 rounded-ctrl px-2.5 py-2 text-left transition-colors hover:bg-surface2 disabled:opacity-50"
+                      >
+                        <TokenIcon
+                          symbol={candidate.symbol}
+                          chainId={candidate.chainId}
+                          address={candidate.address}
+                          size={30}
+                          badge
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13px] font-medium text-text">
+                            {candidate.symbol}
+                          </span>
+                          <span className="block truncate text-[11px] text-muted">
+                            {chainLabel(candidate.chainId)} · {candidate.name}
+                          </span>
+                        </span>
+                        <Badge size="sm" className="shrink-0 border-brand/30 bg-brandsoft text-brand">
+                          {$t("ekle")}
+                        </Badge>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-[13px] text-textsoft">{$t("Eşleşen varlık yok")}</p>
+                  <p className="mt-1 text-[11px] text-muted">
+                    {remoteBusy
+                      ? $t("Diğer ağlar aranıyor…")
+                      : addrOutsideUniverse
+                        ? $t("Adres takas listesinde değil — sözleşmeyi cüzdandan ekleyin.")
+                        : $t("Aramayı kısalt veya zincir filtresini kaldır.")}
+                  </p>
+                </>
+              )}
             </div>
           ) : (
             rows.map((a, i) => {

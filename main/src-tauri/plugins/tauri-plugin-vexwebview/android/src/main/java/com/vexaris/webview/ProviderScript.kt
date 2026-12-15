@@ -13,7 +13,9 @@ internal object ProviderScript {
 
   var init = window.__vexInit || {};
   var nextId = 1;
-  var frameToken = Math.random().toString(36).slice(2);
+  var frameToken = typeof init.token === 'string' && init.token
+    ? init.token
+    : Math.random().toString(36).slice(2);
   var pending = Object.create(null);
   var handlers = Object.create(null);
   var chainId = typeof init.chainId === 'string' ? init.chainId : null;

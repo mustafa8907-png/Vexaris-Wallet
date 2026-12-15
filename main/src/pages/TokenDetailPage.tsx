@@ -40,7 +40,7 @@ import { useHistory } from "@/hooks/useHistory";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { getChain } from "@/lib/chains/registry";
 import { CHAIN_TOKENS } from "@/lib/chains/tokens";
-import { fetchCoinSeries } from "@/lib/api/chart";
+import { expectedPoints, fetchCoinSeries, fetchGeckoIdSeries } from "@/lib/api/chart";
 import {
   coinId,
   llamaChart,
@@ -160,7 +160,13 @@ export function TokenDetailPage() {
     let cancelled = false;
     setChartLoading(true);
     const task = geckoMode && id
-      ? llamaChart([id], range).then((rows) => rows[id] ?? [])
+      ? llamaChart([id], range).then((rows) => {
+          const series = rows[id] ?? [];
+          if (series.length >= expectedPoints(range)) return series;
+          return fetchGeckoIdSeries(geckoId ?? id.replace(/^coingecko:/, ""), range)
+            .catch(() => series)
+            .then((fallback) => (fallback.length > series.length ? fallback : series));
+        })
       : fetchCoinSeries(chainId, address, range);
     void task
       .then((points) => {
@@ -255,7 +261,7 @@ export function TokenDetailPage() {
   const displaySymbol = geckoMode ? (meta?.symbol ?? symbol) : symbol;
   const displayName = geckoMode ? (meta?.name ?? name) : name;
 
-  const price = live?.price ?? (geckoMode ? 0 : holding?.price ?? 0);
+  const price = live?.price ?? (geckoMode ? meta?.price ?? 0 : holding?.price ?? 0);
   const rangePct = series.length > 1 ? ((series[series.length - 1].v - series[0].v) / series[0].v) * 100 : holding?.change24h ?? 0;
   const up = rangePct >= 0;
   const amount = holding?.amount ?? 0;
@@ -334,7 +340,7 @@ export function TokenDetailPage() {
         <Card className="p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <TokenIcon symbol={displaySymbol} chainId={geckoMode ? "" : chainId} address={address} size={46} iconUrl={geckoMode ? undefined : holding?.iconUrl} />
+              <TokenIcon symbol={displaySymbol} chainId={geckoMode ? "" : chainId} address={address} size={46} iconUrl={geckoMode ? meta?.image : holding?.iconUrl} />
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h1 className="truncate font-display text-[17px] font-semibold tracking-tight text-text">{displayName}</h1>

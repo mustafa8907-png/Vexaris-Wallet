@@ -5,7 +5,7 @@ import { allChains, getChain } from "@/lib/chains/registry";
 import { MARKET_COINS, type MarketCategory } from "@/lib/chains/market";
 import { supportsIntents, swapAssets } from "@/lib/swap/assets";
 import { coinId, llamaCurrentPrices, llamaRangeChange } from "@/lib/api/defillama";
-import { coinList } from "@/lib/api/coingeckoList";
+import { coinList, coinMarkets } from "@/lib/api/coingeckoList";
 import type { Holding } from "@/types/chain";
 
 export type TokenCategory = MarketCategory | "native" | "token" | "analysis";
@@ -28,6 +28,7 @@ export interface TokenEntry {
   balanceUsd: number;
   price: number;
   change24h?: number;
+  iconUrl?: string;
 }
 
 export interface TokenSearchOptions {
@@ -313,18 +314,28 @@ export async function searchTokens(opts: TokenSearchOptions): Promise<TokenSearc
   }
 
   const seenIds = new Set(local.map((r) => r.coingeckoId).filter(Boolean) as string[]);
+  const seenKeys = new Set(local.map((r) => r.key));
   const list = nq.length >= 2 ? await coinList() : [];
   for (const entry of list) {
     if (seenIds.has(entry.id)) continue;
     const base = remoteScore(entry, nq);
     if (base == null) continue;
+    const key = entry.chainId && entry.address
+      ? `${entry.chainId}:${entry.address.toLowerCase()}`
+      : `cg:${entry.id}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
     scored.push({
       row: {
         key: `cg:${entry.id}`,
         symbol: entry.symbol,
         name: entry.name,
+        chainId: entry.chainId,
+        address: entry.address,
         coingeckoId: entry.id,
-        llamaId: `coingecko:${entry.id}`,
+        llamaId: entry.chainId
+          ? coinId(getChain(entry.chainId), entry.address) ?? `coingecko:${entry.id}`
+          : `coingecko:${entry.id}`,
         category: "analysis",
         swap: false,
         cross: false,
@@ -415,6 +426,26 @@ async function enrich(rows: TokenEntry[], signal?: AbortSignal): Promise<void> {
         const cached = enrichCache.get(row.llamaId);
         if (cached) cached.change = changes[row.llamaId];
       }
+    }
+  } catch {
+  }
+
+  const analyzed = rows.filter((r) => r.analysisOnly && r.coingeckoId);
+  if (analyzed.length === 0) return;
+  try {
+    const markets = await coinMarkets(
+      [...new Set(analyzed.map((r) => r.coingeckoId!))].slice(0, 50),
+    );
+    if (signal?.aborted) return;
+    for (const row of analyzed) {
+      const hit = row.coingeckoId ? markets[row.coingeckoId] : undefined;
+      if (!hit) continue;
+      if (hit.image) row.iconUrl = hit.image;
+      if (!row.price && hit.currentPrice) {
+        row.price = hit.currentPrice;
+        if (row.owned && row.balance > 0) row.balanceUsd = row.balance * hit.currentPrice;
+      }
+      if (row.change24h == null && hit.change24h != null) row.change24h = hit.change24h;
     }
   } catch {
   }

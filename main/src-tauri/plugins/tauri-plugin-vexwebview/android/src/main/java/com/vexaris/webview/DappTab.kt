@@ -49,6 +49,8 @@ internal class DappTab(
   var accounts: List<String> = emptyList()
   var connected: Boolean = false
 
+  val frameToken: String = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+
   private var scriptHandler: ScriptHandler? = null
   private var trackedOrigin: String = ""
   private var lastSentProgress = -1
@@ -131,6 +133,7 @@ internal class DappTab(
     put("chainId", chainId)
     put("accounts", accounts)
     put("connected", connected && accounts.isNotEmpty())
+    put("token", frameToken)
   }
 
   fun installProviderScript() {

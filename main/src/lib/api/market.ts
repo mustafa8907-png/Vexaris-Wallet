@@ -24,6 +24,19 @@ export const CG_PLATFORMS: Record<string, string> = {
   solana: "solana",
 };
 
+const CG_PLATFORM_ENTRIES = Object.entries(CG_PLATFORMS);
+
+export function chainIdForPlatform(platform: string): string | undefined {
+  return CG_PLATFORM_ENTRIES.find(([, slug]) => slug === platform)?.[0];
+}
+
+export function chainIdForPlatforms(platforms: Record<string, string>): string | undefined {
+  for (const [, slug] of CG_PLATFORM_ENTRIES) {
+    if (platforms[slug]) return chainIdForPlatform(slug);
+  }
+  return undefined;
+}
+
 export interface CoinMeta {
   id: string;
   name: string;
@@ -38,6 +51,7 @@ export interface CoinMeta {
   categories: string[];
   genesisDate?: string;
   rank?: number;
+  price?: number;
   marketCap?: number;
   fdv?: number;
   volume24h?: number;
@@ -89,6 +103,7 @@ interface RawCoin {
     high_24h?: Record<string, number>;
     low_24h?: Record<string, number>;
     circulating_supply?: number;
+    current_price?: Record<string, number>;
     total_supply?: number;
     max_supply?: number;
     ath?: Record<string, number>;
@@ -175,6 +190,7 @@ function normalize(raw: RawCoin): CoinMeta | null {
     categories: (raw.categories ?? []).filter((c): c is string => Boolean(c)).slice(0, 6),
     genesisDate: raw.genesis_date ?? undefined,
     rank: raw.market_cap_rank ?? undefined,
+    price: usd(md.current_price),
     marketCap: usd(md.market_cap),
     fdv: usd(md.fully_diluted_valuation),
     volume24h: usd(md.total_volume),

@@ -159,6 +159,7 @@ export function CoinSearch({ open, onClose }: { open: boolean; onClose: () => vo
                       address={r.address}
                       size={30}
                       badge={Boolean(r.address)}
+                      iconUrl={r.iconUrl}
                     />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
